@@ -8,7 +8,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use serde::{Deserialize, Deserializer, de};
+use serde::{Deserialize, Deserializer, Serialize, de};
 use tracing::{debug, instrument, level_filters::LevelFilter, warn};
 
 use crate::{
@@ -32,6 +32,15 @@ impl Display for PortForwardRule {
             "{}:{}:{}",
             self.source_addr, self.dest_addr, self.protocol
         )
+    }
+}
+
+impl Serialize for PortForwardRule {
+    fn serialize<S>(&self, serializer: S) -> std::prelude::v1::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.collect_str(self)
     }
 }
 
@@ -85,6 +94,15 @@ impl Display for Protocol {
     }
 }
 
+impl Serialize for Protocol {
+    fn serialize<S>(&self, serializer: S) -> std::prelude::v1::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.collect_str(self)
+    }
+}
+
 /// TODO Find better place for this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct VirtualPort(pub Protocol, pub u16);
@@ -92,6 +110,15 @@ pub struct VirtualPort(pub Protocol, pub u16);
 impl Display for VirtualPort {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}", self.0, self.1)
+    }
+}
+
+impl Serialize for VirtualPort {
+    fn serialize<S>(&self, serializer: S) -> std::prelude::v1::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.collect_str(self)
     }
 }
 

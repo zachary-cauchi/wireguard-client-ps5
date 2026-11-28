@@ -84,6 +84,8 @@ pub enum ErrorKind {
     UdpRoutingError(udp::SendError),
     /// Error binding to virtual stack UDP port.
     UdpBindError(udp::BindError),
+    Json(serde_json::Error),
+    Axum(axum::Error),
 }
 
 impl Display for ErrorKind {
@@ -109,6 +111,8 @@ impl Display for ErrorKind {
             LockPoisoned => write!(f, "Mutex was poisoned"),
             UdpRoutingError(e) => write!(f, "Error sending UDP packet. Error: {e}"),
             UdpBindError(e) => write!(f, "Error binding to virtual UDP socket. Error: {e}"),
+            Json(e) => write!(f, "JSON serialization/deserialization error ({e})"),
+            Axum(e) => write!(f, "Axum/web server error ({e})"),
         }
     }
 }
@@ -123,6 +127,8 @@ impl std::error::Error for Error {
             TaskJoining(e) => Some(e),
             UdpRoutingError(e) => Some(e),
             UdpBindError(e) => Some(e),
+            Json(e) => Some(e),
+            Axum(e) => Some(e),
             _ => None,
         }
     }
@@ -206,6 +212,18 @@ impl From<udp::SendError> for ErrorKind {
 impl From<udp::BindError> for ErrorKind {
     fn from(value: udp::BindError) -> Self {
         Self::UdpBindError(value)
+    }
+}
+
+impl From<serde_json::Error> for ErrorKind {
+    fn from(value: serde_json::Error) -> Self {
+        Self::Json(value)
+    }
+}
+
+impl From<axum::Error> for ErrorKind {
+    fn from(value: axum::Error) -> Self {
+        Self::Axum(value)
     }
 }
 

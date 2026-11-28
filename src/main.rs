@@ -6,6 +6,7 @@ pub mod result;
 pub mod tunnel;
 pub mod virtual_interface;
 pub mod virtual_net_stack;
+pub mod webserver;
 
 use std::sync::Arc;
 
@@ -25,6 +26,7 @@ use crate::{
     tunnel::Tunnel,
     virtual_interface::{tcp::TcpVirtualInterface, udp::UdpVirtualInterface},
     virtual_net_stack::VirtualNetStack,
+    webserver::WebserverSubsystem,
 };
 
 #[tokio::main]
@@ -138,6 +140,13 @@ async fn spawn_tasks(
     token: CancellationToken,
 ) -> Result<JoinSet<Result<()>>> {
     let mut tasks = JoinSet::new();
+
+    {
+        let bus = bus.clone();
+        let token = token.clone();
+        let subsystem = WebserverSubsystem::new(bus);
+        tasks.spawn(async move { subsystem.run_subsystem(token).await });
+    }
 
     {
         let tunnel = tunnel.clone();
