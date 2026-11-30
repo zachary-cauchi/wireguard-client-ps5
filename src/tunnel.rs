@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use boringtun::{noise::Tunn, x25519::StaticSecret};
 use tokio::net::UdpSocket;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc};
 use tracing::{debug, instrument, trace};
 
-use crate::bus::EventBus;
+use crate::bus::{WgRx, WgTx};
 use crate::config::{Config, PresharedKey, PrivateKey, PublicKey};
 use crate::result::{Error, WrapWithMsg};
 use crate::tunnel::maintenance_subsystem::MaintenanceSubsystem;
@@ -32,14 +32,12 @@ pub struct Tunnel {
     endpoint: UdpEndpoint,
 
     local_wg_addr: IpAddr,
-
-    bus: EventBus,
 }
 
 impl Tunnel {
     /// Initialize the WG tunnel.
     #[instrument(name = "tunnel_init", skip_all)]
-    pub async fn init(config: Arc<Config>, bus: EventBus) -> Result<Self> {
+    pub async fn init(config: Arc<Config>) -> Result<Self> {
         const KEEPALIVE: u16 = 30;
         debug!("Initialising tunnel.");
 
@@ -73,21 +71,32 @@ impl Tunnel {
             config,
             tunn: Mutex::new(tunn),
             endpoint,
-            bus,
             local_wg_addr,
         })
     }
 
-    pub fn maintenance_subsystem(self: &Arc<Self>) -> MaintenanceSubsystem {
-        MaintenanceSubsystem::new(self.clone())
-    }
+    pub fn init_subsystems(
+        self: &Arc<Self>,
+    ) -> (
+        MaintenanceSubsystem,
+        RxSubsystem,
+        TxSubsystem,
+        mpsc::Receiver<WgRx>,
+        mpsc::Sender<WgTx>,
+    ) {
+        let (wg_in_tx, wg_in_rx) = mpsc::channel(32);
+        let (wg_out_tx, wg_out_rx) = mpsc::channel(32);
+        let maintenance_subsystem = MaintenanceSubsystem::new(self.clone());
+        let rx_subsystem = RxSubsystem::new(self.clone(), wg_in_tx);
+        let tx_subsystem = TxSubsystem::new(self.clone(), wg_out_rx);
 
-    pub fn rx_subsystem(self: &Arc<Self>) -> RxSubsystem {
-        RxSubsystem::new(self.clone(), self.bus.clone())
-    }
-
-    pub fn tx_subsystem(self: &Arc<Self>) -> TxSubsystem {
-        TxSubsystem::new(self.clone(), self.bus.clone())
+        (
+            maintenance_subsystem,
+            rx_subsystem,
+            tx_subsystem,
+            wg_in_rx,
+            wg_out_tx,
+        )
     }
 }
 

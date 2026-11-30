@@ -10,7 +10,10 @@ use smoltcp::{
     wire,
 };
 use tokio::{
-    sync::broadcast::error::{RecvError, SendError},
+    sync::{
+        broadcast::error::{RecvError, SendError},
+        mpsc,
+    },
     task::JoinError,
 };
 use tracing::subscriber::SetGlobalDefaultError;
@@ -86,6 +89,7 @@ pub enum ErrorKind {
     UdpBindError(udp::BindError),
     Json(serde_json::Error),
     Axum(axum::Error),
+    MpscChannelClosed,
 }
 
 impl Display for ErrorKind {
@@ -113,6 +117,7 @@ impl Display for ErrorKind {
             UdpBindError(e) => write!(f, "Error binding to virtual UDP socket. Error: {e}"),
             Json(e) => write!(f, "JSON serialization/deserialization error ({e})"),
             Axum(e) => write!(f, "Axum/web server error ({e})"),
+            MpscChannelClosed => write!(f, "MPSC channel closed."),
         }
     }
 }
@@ -224,6 +229,12 @@ impl From<serde_json::Error> for ErrorKind {
 impl From<axum::Error> for ErrorKind {
     fn from(value: axum::Error) -> Self {
         Self::Axum(value)
+    }
+}
+
+impl<T> From<mpsc::error::SendError<T>> for ErrorKind {
+    fn from(_: mpsc::error::SendError<T>) -> Self {
+        Self::MpscChannelClosed
     }
 }
 

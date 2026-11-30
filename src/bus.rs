@@ -78,17 +78,20 @@ pub enum Event {
     DeviceReceivedNewPacket(Protocol),
 }
 
-// pub struct NewEventBus {
-//     inner: HashMap<EventKey, (mpsc::Sender<Event>, Option<mpsc::Receiver<Event>>)>,
-// }
+/// A packet received from the Wireguard network.
+pub struct WgRx {
+    pub src_addr: IpAddr,
+    pub protocol: Protocol,
+    pub packet: Bytes,
+}
 
-// #[derive(Clone, Copy, Debug, Hash)]
-// pub enum EventKey {
-//     TcpClientConnected,
-//     TcpClientDisconnected,
-//     LocalOutboundPacket,
-//     LocalInboundPacket,
-//     PacketFromWG,
-//     PacketToWG,
-//     DeviceReceivedNewPacket(Protocol),
-// }
+/// A packet to be sent over the Wireguard network.
+pub struct WgTx {
+    pub packet: Bytes,
+}
+
+impl AsRef<[u8]> for WgTx {
+    fn as_ref(&self) -> &[u8] {
+        &self.packet
+    }
+}

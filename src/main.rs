@@ -29,7 +29,7 @@ use crate::{
     webserver::WebserverSubsystem,
 };
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() {
     let config = match get_config() {
         Ok(c) => Arc::new(c),
@@ -74,7 +74,7 @@ async fn main_loop(config: Arc<Config>) -> Result<()> {
     info!("Config file loaded.");
 
     let bus = EventBus::new();
-    let tunnel = Tunnel::init(config.clone(), bus.clone())
+    let tunnel = Tunnel::init(config.clone())
         .await
         .context("Initialising Wireguard tunnel")?;
     let tunnel = Arc::new(tunnel);
@@ -141,6 +141,9 @@ async fn spawn_tasks(
 ) -> Result<JoinSet<Result<()>>> {
     let mut tasks = JoinSet::new();
 
+    let (maintenance_subsystem, rx_subsystem, tx_subsystem, wg_in, wg_out) =
+        tunnel.init_subsystems();
+
     {
         let bus = bus.clone();
         let token = token.clone();
@@ -149,21 +152,18 @@ async fn spawn_tasks(
     }
 
     {
-        let tunnel = tunnel.clone();
         let token = token.clone();
-        tasks.spawn(async move { tunnel.maintenance_subsystem().run_loop(token).await });
+        tasks.spawn(async move { maintenance_subsystem.run_loop(token).await });
     }
 
     {
-        let tunnel = tunnel.clone();
         let token = token.clone();
-        tasks.spawn(async move { tunnel.rx_subsystem().run_loop(token).await });
+        tasks.spawn(async move { rx_subsystem.run_loop(token).await });
     }
 
     {
-        let tunnel = tunnel.clone();
         let token = token.clone();
-        tasks.spawn(async move { tunnel.tx_subsystem().run_loop(token).await });
+        tasks.spawn(async move { tx_subsystem.run_loop(token).await });
     }
 
     {
