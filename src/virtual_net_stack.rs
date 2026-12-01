@@ -3,83 +3,34 @@ use std::sync::{Arc, Mutex};
 
 use bytes::{Bytes, BytesMut};
 use smoltcp::phy::{DeviceCapabilities, Medium};
-use tokio_util::sync::CancellationToken;
-use tracing::{debug, instrument, warn};
+use tracing::warn;
 
 use crate::Result;
 use crate::bus::{Event, EventBus};
-use crate::config::Protocol;
-use crate::result::WrapWithMsg;
 
 /// Defines a Virtual network device which routes IP packets.
 pub struct VirtualNetStack {
-    /// Support protocol of the stack.
-    protocol: Protocol,
     /// Max Transmission Unit in bytes.
     mtu: usize,
 
     bus: EventBus,
-
     packet_queue: Arc<Mutex<VecDeque<Bytes>>>,
 }
 
 impl VirtualNetStack {
-    pub fn new(protocol: Protocol, mtu: usize, bus: EventBus) -> Self {
+    pub fn new(mtu: usize, bus: EventBus) -> Self {
         let packet_queue = Arc::new(Mutex::new(VecDeque::new()));
 
         Self {
-            protocol,
             mtu,
             bus,
             packet_queue,
         }
     }
 
-    /// Spawns a [VirtualNetStackFeeder] task bound to this device and token.
-    pub fn spawn_feeder_task(&self, token: CancellationToken) {
-        let feeder = VirtualNetStackFeeder {
-            protocol: self.protocol,
-            packet_queue: self.packet_queue.clone(),
-            bus: self.bus.clone(),
-        };
-
-        tokio::spawn(token.run_until_cancelled_owned(async move {
-            if let Err(e) = feeder.run_loop().await {
-                warn!("Device feeder task exited. Error: {e}");
-            }
-        }));
-    }
-}
-
-/// A Handles receiving of Wireguard peer packets meant for local clients and queues them.
-struct VirtualNetStackFeeder {
-    protocol: Protocol,
-    packet_queue: Arc<Mutex<VecDeque<Bytes>>>,
-    bus: EventBus,
-}
-
-impl VirtualNetStackFeeder {
-    #[instrument(name = "device_feeder", skip_all, fields(proto = %self.protocol))]
-    async fn run_loop(&self) -> Result<()> {
-        let mut receiver = self.bus.subscribe();
-
-        loop {
-            if let Event::PacketFromWG(source_addr, protocol, packet) =
-                receiver.recv_or_panic().await
-                && protocol == self.protocol
-            {
-                debug!(
-                    "Received {}-byte {protocol} packet from {source_addr}",
-                    packet.len()
-                );
-
-                self.packet_queue.lock()?.push_back(packet);
-
-                self.bus
-                    .send(Event::DeviceReceivedNewPacket(protocol))
-                    .context("Sending notif of received packet")?;
-            }
-        }
+    pub fn add_packet(&self, packet: Bytes) -> Result<()> {
+        self.packet_queue.lock()?.push_back(packet);
+        Ok(())
     }
 }
 

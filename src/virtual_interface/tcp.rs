@@ -13,6 +13,7 @@ use smoltcp::socket::tcp::SocketBuffer;
 use smoltcp::socket::tcp::State;
 use smoltcp::time::Instant;
 use smoltcp::wire::HardwareAddress;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 use tracing::trace;
@@ -20,12 +21,16 @@ use tracing::{Level, debug, info, instrument, warn};
 
 use crate::ErrorKind;
 use crate::Result;
+use crate::bus::ClientEvent;
 use crate::bus::Event;
-use crate::bus::EventBus;
+use crate::bus::LocalInboundPacketTcp;
+use crate::bus::LocalOutboundPacketTcp;
+use crate::bus::WgRxTcp;
 use crate::config::PortForwardRule;
 use crate::config::Protocol;
 use crate::config::VirtualPort;
 use crate::result::Error;
+use crate::result::WrapWithMsg;
 use crate::virtual_interface::InterfacePollSleep;
 use crate::virtual_interface::get_addresses;
 use crate::virtual_net_stack::VirtualNetStack;
@@ -35,9 +40,12 @@ const MAX_PACKET_BYTES: usize = 1024 * 64;
 pub struct TcpVirtualInterface {
     /// Local address of this host (outside of the VPN).
     origin_peer_ip: IpAddr,
-    bus: EventBus,
     /// Virtual device which routes packets to clients from the stack.
     device: VirtualNetStack,
+    queue_from_wg: mpsc::Receiver<WgRxTcp>,
+    queue_from_local_clients: mpsc::Receiver<LocalOutboundPacketTcp>,
+    queue_to_local_clients: mpsc::Sender<LocalInboundPacketTcp>
+    client_events: mpsc::Receiver<ClientEvent>,
     /// Set of sockets servicing clients.
     sockets: SocketSet<'static>,
     /// Underlying virtual network interface.
@@ -54,8 +62,11 @@ impl TcpVirtualInterface {
     pub fn new(
         origin_peer_ip: IpAddr,
         port_forwards: &[PortForwardRule],
-        bus: EventBus,
         mut device: VirtualNetStack,
+        queue_from_wg: mpsc::Receiver<WgRxTcp>,
+        client_events: mpsc::Receiver<ClientEvent>,
+        queue_from_local_clients: mpsc::Receiver<LocalOutboundPacketTcp>,
+        queue_to_local_clients: mpsc::Sender<LocalInboundPacketTcp>
     ) -> Self {
         debug!("Initialising TCP virtual interface.");
 
@@ -79,8 +90,11 @@ impl TcpVirtualInterface {
 
         Self {
             origin_peer_ip,
-            bus,
             device,
+            queue_from_wg,
+            client_events,
+            queue_from_local_clients,
+            queue_to_local_clients,
             sockets: SocketSet::new([]),
             interface,
             virtual_port_handle_map: HashMap::new(),
@@ -93,27 +107,42 @@ impl TcpVirtualInterface {
     pub async fn run_loop(mut self, token: CancellationToken) -> Result<()> {
         info!("TCP VIRT INTERFACE - Started.");
 
-        let mut receiver = self.bus.subscribe();
-
-        debug!("Spawning device feeder task.");
-
-        self.device.spawn_feeder_task(token.clone());
-
         loop {
             let poll_sleep = self.poll_sleep;
 
-            // The `biased` ensures we always poll the receiver first.
-            // Since the `poll_sleep` can always return, it takes away from the fairness
-            // of the receiver.
             tokio::select! {
-                biased;
-                event = receiver.recv_or_panic() => {
-                    if let Err(e) = self.process_event(event).await {
-                        warn!("Failed to process event. Error: {e}");
+                opt = self.queue_from_wg.recv() => {
+                    let Some(packet) = opt else {
+                        warn!("Wireguard inbound packet queue is closed.");
+                        break;
+                    };
+
+                    if let Err(e) = self.process_received_wg_packet(packet) {
+                        warn!("Failed to process received Wireguard packet. Error: {e}");
+                    }
+                },
+                outbound_packet_opt = self.queue_from_local_clients.recv() => {
+                    let Some(packet) = outbound_packet_opt else {
+                        warn!("Outbound pacekt queue is closed.");
+                        break;
+                    };
+
+                    if let Err(e) = self.process_local_outbound_packet(packet.virtual_port, packet.packet) {
+                        warn!("Failed to process outbound packet. Error: {e}");
+                    }
+                },
+                client_event_opt = self.client_events.recv() => {
+                    let Some(event) = client_event_opt else {
+                        warn!("Client event channel is closed.");
+                        break;
+                    };
+
+                    if let Err(e) = self.process_client_event(event) {
+                        warn!("Failed to process client event. Error: {e}");
                     }
                 },
                 _ = poll_sleep.sleep() => {
-                    if let Err(e) = self.process_pending_stack_packets().await {
+                    if let Err(e) = self.process_pending_stack_packets() {
                         warn!("Failed to process virtual interface packets. Error: {e}");
                     }
                 },
@@ -130,6 +159,37 @@ impl TcpVirtualInterface {
         Ok(())
     }
 
+    #[instrument(skip_all)]
+    fn process_client_event(&mut self, event: ClientEvent) -> Result<()> {
+        match event {
+            ClientEvent::NewConnection {
+                applicable_rule,
+                assigned_virtual_port,
+            } => self.process_connected_client(applicable_rule, assigned_virtual_port)?,
+            ClientEvent::Disconnection {
+                assigned_virtual_port,
+            } => self.process_disconnected_client(assigned_virtual_port)?,
+        }
+
+        Ok(())
+    }
+
+    #[instrument(name = "received_wg_packet", skip_all, fields(src_addr = %packet.src_addr))]
+    fn process_received_wg_packet(&mut self, packet: WgRxTcp) -> Result<()> {
+        trace!(
+            "Received {}-byte packet from Wireguard.",
+            packet.packet.len()
+        );
+
+        self.device
+            .add_packet(packet.packet)
+            .context("Adding packet to device")?;
+
+        self.poll_sleep.set_immediate();
+
+        Ok(())
+    }
+
     /// Process packets to and from the interface.
     /// The following steps are done in order.
     /// * Remove any disconnected clients.
@@ -137,7 +197,7 @@ impl TcpVirtualInterface {
     /// * For each virtual port and handle, try send and receive packets if the socket can send/receive.
     /// * Calculate the next advised poll deadline.
     #[instrument(skip_all, err(level = Level::WARN))]
-    async fn process_pending_stack_packets(&mut self) -> Result<()> {
+    fn process_pending_stack_packets(&mut self) -> Result<()> {
         let processing_start = Instant::now();
 
         self.remove_disconnected_clients();
@@ -254,27 +314,6 @@ impl TcpVirtualInterface {
         });
     }
 
-    async fn process_event(&mut self, event: Event) -> Result<()> {
-        use Event::*;
-        match event {
-            ClientConnected(port_forward, virtual_port) => {
-                self.process_connected_client(port_forward, virtual_port)
-                    .await
-            }
-            LocalOutboundPacket(_, virtual_port, packet)
-                if self.virtual_port_handle_map.contains_key(&virtual_port) =>
-            {
-                self.process_local_outbound_packet(virtual_port, packet)
-                    .await
-            }
-            ClientDisconnected(virtual_port) => {
-                self.process_disconnected_client(virtual_port).await
-            }
-            DeviceReceivedNewPacket(Protocol::Tcp) => self.process_device_received_new_packet(),
-            _ => Ok(()),
-        }
-    }
-
     /// The virtual device received new packets.
     /// Set the next sleep to `Immediate` so we process them immediately.
     fn process_device_received_new_packet(&mut self) -> Result<()> {
@@ -284,7 +323,7 @@ impl TcpVirtualInterface {
 
     /// Queue a given outbound packet for routing.
     #[instrument("outbound_packet", skip(self, packet), err(level = Level::ERROR))]
-    async fn process_local_outbound_packet(
+    fn process_local_outbound_packet(
         &mut self,
         virtual_port: VirtualPort,
         packet: Bytes,
@@ -305,7 +344,7 @@ impl TcpVirtualInterface {
     /// Process a newly-connected client socke and assigned virtual port.
     /// Registers a socket in the virtual network interface and keeps track of the virtual socket.
     #[instrument(skip_all, fields(virtual_port = %virtual_port, dest_addr = %port_forward.dest_addr) )]
-    async fn process_connected_client(
+    fn process_connected_client(
         &mut self,
         port_forward: PortForwardRule,
         virtual_port: VirtualPort,
@@ -341,7 +380,7 @@ impl TcpVirtualInterface {
     /// Find a client socket by the given socket and close it on the virtual interface.
     /// This also queues the socket to be removed and the virtual port freed.
     #[instrument(skip(self), err(level = Level::ERROR))]
-    async fn process_disconnected_client(&mut self, virtual_port: VirtualPort) -> Result<()> {
+    fn process_disconnected_client(&mut self, virtual_port: VirtualPort) -> Result<()> {
         let Some(handle) = self.virtual_port_handle_map.get(&virtual_port) else {
             // Socket must already have been disconnected.
             return Ok(());

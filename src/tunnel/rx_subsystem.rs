@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::{Level, debug, enabled, info, instrument, trace, warn};
 
-use crate::bus::WgRx;
+use crate::bus::{WgRxTcp, WgRxUdp};
 use crate::config::Protocol;
 use crate::result::Error;
 use crate::tunnel::{MAX_BUF_SIZE, Tunnel};
@@ -17,13 +17,19 @@ use crate::{ErrorKind, Result};
 /// Subsystem for handling incoming packets from a Wireguard tunnel.
 pub struct RxSubsystem {
     tunnel: Arc<Tunnel>,
-    queue_to_wg: mpsc::Sender<WgRx>,
+    queue_from_wg_tcp: mpsc::Sender<WgRxTcp>,
+    queue_from_wg_udp: mpsc::Sender<WgRxUdp>,
 }
 
 impl RxSubsystem {
-    pub(super) fn new(tunnel: Arc<Tunnel>, queue_to_wg: mpsc::Sender<WgRx>) -> Self {
+    pub(super) fn new(
+        tunnel: Arc<Tunnel>,
+        queue_from_wg_tcp: mpsc::Sender<WgRxTcp>,
+        queue_from_wg_udp: mpsc::Sender<WgRxUdp>,
+    ) -> Self {
         Self {
-            queue_to_wg,
+            queue_from_wg_tcp,
+            queue_from_wg_udp,
             tunnel,
         }
     }
@@ -127,13 +133,24 @@ impl RxSubsystem {
 
         let raw_packet = Bytes::copy_from_slice(pkt);
 
-        self.queue_to_wg
-            .send(WgRx {
-                packet: raw_packet,
-                protocol,
-                src_addr,
-            })
-            .await?;
+        match protocol {
+            Protocol::Tcp => {
+                self.queue_from_wg_tcp
+                    .send(WgRxTcp {
+                        packet: raw_packet,
+                        src_addr,
+                    })
+                    .await?
+            }
+            Protocol::Udp => {
+                self.queue_from_wg_udp
+                    .send(WgRxUdp {
+                        packet: raw_packet,
+                        src_addr,
+                    })
+                    .await?
+            }
+        };
 
         Ok(())
     }

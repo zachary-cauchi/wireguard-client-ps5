@@ -10,7 +10,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc};
 use tracing::{debug, instrument, trace};
 
-use crate::bus::{WgRx, WgTx};
+use crate::bus::{WgRxTcp, WgRxUdp, WgTx};
 use crate::config::{Config, PresharedKey, PrivateKey, PublicKey};
 use crate::result::{Error, WrapWithMsg};
 use crate::tunnel::maintenance_subsystem::MaintenanceSubsystem;
@@ -81,20 +81,23 @@ impl Tunnel {
         MaintenanceSubsystem,
         RxSubsystem,
         TxSubsystem,
-        mpsc::Receiver<WgRx>,
+        mpsc::Receiver<WgRxTcp>,
+        mpsc::Receiver<WgRxUdp>,
         mpsc::Sender<WgTx>,
     ) {
-        let (wg_in_tx, wg_in_rx) = mpsc::channel(32);
+        let (wg_in_tcp_tx, wg_in_tcp_rx) = mpsc::channel(32);
+        let (wg_in_udp_tx, wg_in_udp_rx) = mpsc::channel(32);
         let (wg_out_tx, wg_out_rx) = mpsc::channel(32);
         let maintenance_subsystem = MaintenanceSubsystem::new(self.clone());
-        let rx_subsystem = RxSubsystem::new(self.clone(), wg_in_tx);
+        let rx_subsystem = RxSubsystem::new(self.clone(), wg_in_tcp_tx, wg_in_udp_tx);
         let tx_subsystem = TxSubsystem::new(self.clone(), wg_out_rx);
 
         (
             maintenance_subsystem,
             rx_subsystem,
             tx_subsystem,
-            wg_in_rx,
+            wg_in_tcp_rx,
+            wg_in_udp_rx,
             wg_out_tx,
         )
     }

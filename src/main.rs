@@ -81,34 +81,9 @@ async fn main_loop(config: Arc<Config>) -> Result<()> {
 
     info!("Tunnel initialised.");
 
-    let tcp_virtual_device = VirtualNetStack::new(Protocol::Tcp, 1500, bus.clone());
-    let udp_virtual_device = VirtualNetStack::new(Protocol::Udp, 1500, bus.clone());
-
-    let tcp_virtual_interface = TcpVirtualInterface::new(
-        config.interface.address.ip_addr,
-        &config.port_forward_rule,
-        bus.clone(),
-        tcp_virtual_device,
-    );
-
-    let udp_virtual_interface = UdpVirtualInterface::new(
-        config.interface.address.ip_addr,
-        &config.port_forward_rule,
-        bus.clone(),
-        udp_virtual_device,
-    )?;
-
     let token = CancellationToken::new();
 
-    let mut tasks = spawn_tasks(
-        &tunnel,
-        bus,
-        &config.port_forward_rule,
-        tcp_virtual_interface,
-        udp_virtual_interface,
-        token.clone(),
-    )
-    .await?;
+    let mut tasks = spawn_tasks(config, &tunnel, bus, token.clone()).await?;
 
     info!("Tasks started.");
 
@@ -132,17 +107,32 @@ async fn main_loop(config: Arc<Config>) -> Result<()> {
 
 /// Spawn all main tasks.
 async fn spawn_tasks(
+    config: Arc<Config>,
     tunnel: &Arc<Tunnel>,
     bus: EventBus,
-    port_forward_rules: &[PortForwardRule],
-    tcp_virtual_interface: TcpVirtualInterface,
-    udp_virtual_interface: UdpVirtualInterface,
     token: CancellationToken,
 ) -> Result<JoinSet<Result<()>>> {
     let mut tasks = JoinSet::new();
 
-    let (maintenance_subsystem, rx_subsystem, tx_subsystem, wg_in, wg_out) =
+    let (maintenance_subsystem, rx_subsystem, tx_subsystem, wg_in_tcp, wg_in_udp, wg_out) =
         tunnel.init_subsystems();
+
+    let tcp_virtual_device = VirtualNetStack::new(Protocol::Tcp, 1500, bus.clone());
+    let udp_virtual_device = VirtualNetStack::new(Protocol::Udp, 1500, bus.clone());
+
+    let tcp_virtual_interface = TcpVirtualInterface::new(
+        config.interface.address.ip_addr,
+        &config.port_forward_rule,
+        bus.clone(),
+        tcp_virtual_device,
+    );
+
+    let udp_virtual_interface = UdpVirtualInterface::new(
+        config.interface.address.ip_addr,
+        &config.port_forward_rule,
+        bus.clone(),
+        udp_virtual_device,
+    )?;
 
     {
         let bus = bus.clone();
@@ -181,7 +171,7 @@ async fn spawn_tasks(
         tasks.spawn(async move { udp_virtual_interface.run_loop(token).await });
     }
 
-    for port_forward_rule in port_forward_rules {
+    for port_forward_rule in &config.port_forward_rule {
         let bus = bus.clone();
         let token = token.clone();
 

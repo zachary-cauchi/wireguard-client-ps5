@@ -46,8 +46,6 @@ impl WebserverSubsystem {
     }
 
     pub async fn run_webserver(&self) -> Result<()> {
-        let bus_viewer = BusViewer::new(self.bus.clone());
-
         let bind_addr = SocketAddr::from(([0, 0, 0, 0], 60000));
         let listener = TcpListener::bind(bind_addr).await?;
 
@@ -99,6 +97,9 @@ impl BusViewerSubsystem {
 
         loop {
             let event = receiver.recv_or_panic().await;
+            // tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            // let event = Event::PacketToWG(bytes::Bytes::copy_from_slice(&[12, 12, 12, 23]));
+
             let timestamp = Utc::now();
 
             if let Err(e) = self.process_event(event, timestamp).await {

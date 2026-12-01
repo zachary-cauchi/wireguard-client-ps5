@@ -1,7 +1,10 @@
-use std::net::IpAddr;
+use std::{net::IpAddr, sync::Arc};
 
 use bytes::Bytes;
-use tokio::sync::broadcast::{self, Receiver, Sender, error::RecvError};
+use tokio::sync::{
+    broadcast::{self, Receiver, Sender, error::RecvError},
+    mpsc,
+};
 use tracing::{instrument, warn};
 
 use crate::{
@@ -12,7 +15,7 @@ use crate::{
 /// A broadcast-based event bus for relaying network packets or events.
 #[derive(Clone)]
 pub struct EventBus {
-    sender: Sender<Event>,
+    inner: Arc<EventBusInner>,
 }
 
 impl EventBus {
@@ -21,19 +24,27 @@ impl EventBus {
     pub fn new() -> Self {
         let (sender, _) = broadcast::channel(Self::CHANNEL_CAPACITY);
 
-        Self { sender }
+        let inner = EventBusInner { sender };
+
+        Self {
+            inner: Arc::new(inner),
+        }
     }
 
     pub fn subscribe(&self) -> BusReceiver {
         BusReceiver {
-            receiver: self.sender.subscribe(),
+            receiver: self.inner.sender.subscribe(),
         }
     }
 
     pub fn send(&self, event: Event) -> Result<()> {
-        self.sender.send(event)?;
+        self.inner.sender.send(event)?;
         Ok(())
     }
+}
+
+struct EventBusInner {
+    sender: Sender<Event>,
 }
 
 pub struct BusReceiver {
@@ -78,11 +89,15 @@ pub enum Event {
     DeviceReceivedNewPacket(Protocol),
 }
 
-/// A packet received from the Wireguard network.
-pub struct WgRx {
-    pub src_addr: IpAddr,
-    pub protocol: Protocol,
-    pub packet: Bytes,
+#[derive(Debug)]
+pub enum ClientEvent {
+    NewConnection {
+        applicable_rule: PortForwardRule,
+        assigned_virtual_port: VirtualPort,
+    },
+    Disconnection {
+        assigned_virtual_port: VirtualPort,
+    },
 }
 
 /// A packet to be sent over the Wireguard network.
@@ -94,4 +109,26 @@ impl AsRef<[u8]> for WgTx {
     fn as_ref(&self) -> &[u8] {
         &self.packet
     }
+}
+
+pub struct WgRxUdp {
+    pub src_addr: IpAddr,
+    pub packet: Bytes,
+}
+
+pub struct WgRxTcp {
+    pub src_addr: IpAddr,
+    pub packet: Bytes,
+}
+
+/// A packet going from a local client into the virtual network stack.
+pub struct LocalOutboundPacketTcp {
+    pub virtual_port: VirtualPort,
+    pub packet: Bytes,
+}
+
+/// A packet going from a the virtual network stack to a local client.
+pub struct LocalInboundPacketTcp {
+    pub virtual_port: VirtualPort,
+    pub packet: Bytes,
 }
