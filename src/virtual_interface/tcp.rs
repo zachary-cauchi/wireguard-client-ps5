@@ -100,8 +100,6 @@ impl TcpVirtualInterface {
         self.device.spawn_feeder_task(token.clone());
 
         loop {
-            let poll_sleep = self.poll_sleep;
-
             // The `biased` ensures we always poll the receiver first.
             // Since the `poll_sleep` can always return, it takes away from the fairness
             // of the receiver.
@@ -112,7 +110,7 @@ impl TcpVirtualInterface {
                         warn!("Failed to process event. Error: {e}");
                     }
                 },
-                _ = poll_sleep.sleep() => {
+                _ = self.poll_sleep.sleep() => {
                     if let Err(e) = self.process_pending_stack_packets().await {
                         warn!("Failed to process virtual interface packets. Error: {e}");
                     }

@@ -191,6 +191,7 @@ pub struct General {
     pub klog_level: LevelFilter,
     #[serde(deserialize_with = "deserialize_levelfilter")]
     pub std_level: LevelFilter,
+    pub mtu: usize,
 }
 
 #[derive(Deserialize)]

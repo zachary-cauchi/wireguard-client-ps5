@@ -81,8 +81,8 @@ async fn main_loop(config: Arc<Config>) -> Result<()> {
 
     info!("Tunnel initialised.");
 
-    let tcp_virtual_device = VirtualNetStack::new(Protocol::Tcp, 1500, bus.clone());
-    let udp_virtual_device = VirtualNetStack::new(Protocol::Udp, 1500, bus.clone());
+    let tcp_virtual_device = VirtualNetStack::new(Protocol::Tcp, config.general.mtu, bus.clone());
+    let udp_virtual_device = VirtualNetStack::new(Protocol::Udp, config.general.mtu, bus.clone());
 
     let tcp_virtual_interface = TcpVirtualInterface::new(
         config.interface.address.ip_addr,
