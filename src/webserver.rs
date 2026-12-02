@@ -46,8 +46,6 @@ impl WebserverSubsystem {
     }
 
     pub async fn run_webserver(&self) -> Result<()> {
-        let bus_viewer = BusViewer::new(self.bus.clone());
-
         let bind_addr = SocketAddr::from(([0, 0, 0, 0], 60000));
         let listener = TcpListener::bind(bind_addr).await?;
 
@@ -71,14 +69,15 @@ async fn bus_websocket(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     State(bus): State<EventBus>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| {
-        BusViewerSubsystem {
-            ws: socket,
-            peer,
-            bus,
-        }
-        .run()
-    })
+    ws.on_failed_upgrade(|e| error!("Failed to upgrade websocket. Error: {e}"))
+        .on_upgrade(move |socket| {
+            BusViewerSubsystem {
+                ws: socket,
+                peer,
+                bus,
+            }
+            .run()
+        })
 }
 
 struct BusViewerSubsystem {

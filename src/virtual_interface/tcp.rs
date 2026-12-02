@@ -140,7 +140,7 @@ impl TcpVirtualInterface {
     async fn process_pending_stack_packets(&mut self) -> Result<()> {
         let processing_start = Instant::now();
 
-        self.remove_disconnected_clients();
+        self.remove_disconnected_clients().await?;
 
         let poll_result =
             self.interface
@@ -152,7 +152,7 @@ impl TcpVirtualInterface {
 
         self.send_pending_packets();
 
-        self.receive_incoming_packets();
+        self.receive_incoming_packets().await;
 
         // Once processing is done, calculate the next due sleep interval.
         let advisory_duration = self.interface.poll_delay(processing_start, &self.sockets);
@@ -206,7 +206,7 @@ impl TcpVirtualInterface {
     }
 
     #[instrument(skip_all)]
-    fn receive_incoming_packets(&mut self) {
+    async fn receive_incoming_packets(&mut self) {
         for (virtual_port, handle) in &self.virtual_port_handle_map {
             // SAFETY: We never insert non-TCP sockets into this set.
             let client_socket = self.sockets.get_mut::<tcp::Socket>(*handle);
@@ -232,6 +232,7 @@ impl TcpVirtualInterface {
                 if let Err(e) = self
                     .bus
                     .send(Event::LocalInboundPacket(*virtual_port, data))
+                    .await
                 {
                     error!("Failed to send LocalInboundPacket event. Error: {e}");
                 }
@@ -239,19 +240,31 @@ impl TcpVirtualInterface {
         }
     }
 
-    fn remove_disconnected_clients(&mut self) {
-        self.virtual_port_handle_map.retain(|virtual_port, handle| {
-            let client_socket = self.sockets.get_mut::<tcp::Socket>(*handle);
-            if client_socket.state() != State::Closed {
-                return true;
-            }
+    async fn remove_disconnected_clients(&mut self) -> Result<()> {
+        loop {
+            let port_to_remove = 'pop_virtual_port: {
+                for (virtual_port, handle) in &self.virtual_port_handle_map {
+                    let client_socket = self.sockets.get_mut::<tcp::Socket>(*handle);
+                    if client_socket.state() != State::Closed {
+                        continue;
+                    }
 
-            let _ = self.bus.send(Event::ClientDisconnected(*virtual_port));
-            let _ = self.packet_queues.remove(virtual_port);
-            self.sockets.remove(*handle);
+                    let _ = self.packet_queues.remove(virtual_port);
+                    self.sockets.remove(*handle);
 
-            false
-        });
+                    break 'pop_virtual_port Some(*virtual_port);
+                }
+                None
+            };
+
+            let Some(virtual_port) = port_to_remove else {
+                return Ok(());
+            };
+
+            self.bus
+                .send(Event::ClientDisconnected(virtual_port))
+                .await?
+        }
     }
 
     async fn process_event(&mut self, event: Event) -> Result<()> {

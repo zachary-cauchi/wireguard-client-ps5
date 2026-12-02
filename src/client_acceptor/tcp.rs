@@ -125,10 +125,14 @@ impl TcpClientHandler {
             self.port_forward_rule
         );
 
-        if let Err(e) = self.bus.send(Event::ClientConnected(
-            self.port_forward_rule.clone(),
-            self.virtual_port,
-        )) {
+        if let Err(e) = self
+            .bus
+            .send(Event::ClientConnected(
+                self.port_forward_rule.clone(),
+                self.virtual_port,
+            ))
+            .await
+        {
             warn!("Failed to send ClientConnected notif. Error: {e}");
             return;
         };
@@ -172,7 +176,11 @@ impl TcpClientHandler {
             warn!("Failed to release port. Error: {e}");
         }
 
-        if let Err(e) = self.bus.send(Event::ClientDisconnected(self.virtual_port)) {
+        if let Err(e) = self
+            .bus
+            .send(Event::ClientDisconnected(self.virtual_port))
+            .await
+        {
             warn!("Failed to send client disconnection event. Error: {e}");
         }
 
@@ -184,11 +192,13 @@ impl TcpClientHandler {
 
         let raw_packet = Bytes::copy_from_slice(packet);
 
-        self.bus.send(Event::LocalOutboundPacket(
-            self.port_forward_rule.clone(),
-            self.virtual_port,
-            raw_packet,
-        ))
+        self.bus
+            .send(Event::LocalOutboundPacket(
+                self.port_forward_rule.clone(),
+                self.virtual_port,
+                raw_packet,
+            ))
+            .await
     }
 
     async fn process_event(&mut self, event: Event) -> Result<()> {

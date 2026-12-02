@@ -101,10 +101,10 @@ impl RxSubsystem {
                 }
             }
             TunnResult::WriteToTunnelV4(packet, dst) => {
-                self.send_packet(packet, IpAddr::V4(dst))?;
+                self.send_packet(packet, IpAddr::V4(dst)).await?;
             }
             TunnResult::WriteToTunnelV6(packet, dst) => {
-                self.send_packet(packet, IpAddr::V6(dst))?;
+                self.send_packet(packet, IpAddr::V6(dst)).await?;
             }
             TunnResult::Err(e) => return Err(e.into()),
         }
@@ -114,7 +114,7 @@ impl RxSubsystem {
 
     /// Send a received datagram onto the event bus.
     #[instrument(skip_all, fields(src_addr = %src_addr), err(level = Level::WARN))]
-    fn send_packet(&self, pkt: &mut [u8], src_addr: IpAddr) -> Result<()> {
+    async fn send_packet(&self, pkt: &mut [u8], src_addr: IpAddr) -> Result<()> {
         let protocol = self
             .determine_transport_protocol(pkt)
             .ok_or(Error::new(ErrorKind::PacketParsing).with_msg("Packet filtered"))?;
@@ -125,6 +125,7 @@ impl RxSubsystem {
 
         self.bus
             .send(Event::PacketFromWG(src_addr, protocol, raw_packet))
+            .await
     }
 
     /// Get the transport protocol of the inbound packet, checking that the packet

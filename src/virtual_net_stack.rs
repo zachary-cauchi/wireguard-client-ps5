@@ -77,6 +77,7 @@ impl VirtualNetStackFeeder {
 
                 self.bus
                     .send(Event::DeviceReceivedNewPacket(protocol))
+                    .await
                     .context("Sending notif of received packet")?;
             }
         }
@@ -157,7 +158,10 @@ impl smoltcp::phy::TxToken for TxToken {
 
         let res = f(&mut buffer);
 
-        if let Err(e) = self.bus.send(Event::PacketToWG(Bytes::from(buffer))) {
+        if let Err(e) = self
+            .bus
+            .send_blocking(Event::PacketToWG(Bytes::from(buffer)))
+        {
             warn!("Failed to send outbound packet {e}");
         }
 

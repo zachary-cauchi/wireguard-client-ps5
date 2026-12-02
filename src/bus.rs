@@ -1,8 +1,8 @@
 use std::net::IpAddr;
 
+use async_broadcast::{InactiveReceiver, Receiver, RecvError, Sender};
 use bytes::Bytes;
-use tokio::sync::broadcast::{self, Receiver, Sender, error::RecvError};
-use tracing::{instrument, warn};
+use tracing::instrument;
 
 use crate::{
     Result,
@@ -13,25 +13,39 @@ use crate::{
 #[derive(Clone)]
 pub struct EventBus {
     sender: Sender<Event>,
+    keepalive: InactiveReceiver<Event>,
 }
 
 impl EventBus {
     pub const CHANNEL_CAPACITY: usize = 64;
 
     pub fn new() -> Self {
-        let (sender, _) = broadcast::channel(Self::CHANNEL_CAPACITY);
+        let (mut sender, receiver) = async_broadcast::broadcast(Self::CHANNEL_CAPACITY);
 
-        Self { sender }
+        // Disable overflow so we don't risk lagging and losing packets.
+        sender.set_overflow(false);
+
+        // We will always have a sender active so no need to await an active sender.
+        sender.set_await_active(false);
+
+        let keepalive = receiver.deactivate();
+
+        Self { sender, keepalive }
     }
 
     pub fn subscribe(&self) -> BusReceiver {
         BusReceiver {
-            receiver: self.sender.subscribe(),
+            receiver: self.keepalive.activate_cloned(),
         }
     }
 
-    pub fn send(&self, event: Event) -> Result<()> {
-        self.sender.send(event)?;
+    pub async fn send(&self, event: Event) -> Result<()> {
+        self.sender.broadcast_direct(event).await?;
+        Ok(())
+    }
+
+    pub fn send_blocking(&self, event: Event) -> Result<()> {
+        self.sender.broadcast_blocking(event)?;
         Ok(())
     }
 }
@@ -43,20 +57,22 @@ pub struct BusReceiver {
 impl BusReceiver {
     /// Receive an event message, expecting a successfull response.
     /// Panics if the receiver is closed.
-    /// Warns if the receiver is lagging.
     #[instrument(name = "recv", skip_all)]
     pub async fn recv_or_panic(&mut self) -> Event {
         loop {
-            match self.receiver.recv().await {
+            match self.receiver.recv_direct().await {
                 Ok(event) => return event,
-                Err(RecvError::Closed) => panic!("Receiver closed."),
-                Err(RecvError::Lagged(n)) => warn!("Lagged by {n} messages."),
+                // SAFETY: We never close this channel and we don't expose a way of doing so.
+                Err(RecvError::Closed) => unreachable!("Bus should not be closed."),
+                // SAFETY: We only have one sender for the whole channel and we disabled overflow,
+                // so we can never receive this error.
+                Err(RecvError::Overflowed(_)) => unreachable!("Overflow is disabled by the bus."),
             }
         }
     }
 
     pub async fn recv(&mut self) -> Result<Event> {
-        Ok(self.receiver.recv().await?)
+        Ok(self.receiver.recv_direct().await?)
     }
 }
 
