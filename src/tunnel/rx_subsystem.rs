@@ -124,8 +124,8 @@ impl RxSubsystem {
         let raw_packet = Bytes::copy_from_slice(pkt);
 
         self.bus
-            .send(Event::PacketFromWG(src_addr, protocol, raw_packet))
-            .await
+            .send(Event::PacketFromWG(src_addr, protocol, raw_packet))?;
+        Ok(())
     }
 
     /// Get the transport protocol of the inbound packet, checking that the packet

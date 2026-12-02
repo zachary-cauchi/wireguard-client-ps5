@@ -125,14 +125,10 @@ impl TcpClientHandler {
             self.port_forward_rule
         );
 
-        if let Err(e) = self
-            .bus
-            .send(Event::ClientConnected(
-                self.port_forward_rule.clone(),
-                self.virtual_port,
-            ))
-            .await
-        {
+        if let Err(e) = self.bus.send(Event::ClientConnected(
+            self.port_forward_rule.clone(),
+            self.virtual_port,
+        )) {
             warn!("Failed to send ClientConnected notif. Error: {e}");
             return;
         };
@@ -160,7 +156,7 @@ impl TcpClientHandler {
                             continue;
                         }
                     };
-                    if let Err(e) = self.process_packet(packet).await {
+                    if let Err(e) = self.process_packet(packet) {
                         warn!("Failed to process packet. Error: {e}");
                     }
                 }
@@ -176,29 +172,24 @@ impl TcpClientHandler {
             warn!("Failed to release port. Error: {e}");
         }
 
-        if let Err(e) = self
-            .bus
-            .send(Event::ClientDisconnected(self.virtual_port))
-            .await
-        {
+        if let Err(e) = self.bus.send(Event::ClientDisconnected(self.virtual_port)) {
             warn!("Failed to send client disconnection event. Error: {e}");
         }
 
         info!("Client connection closed.");
     }
 
-    async fn process_packet(&self, packet: &[u8]) -> Result<()> {
+    fn process_packet(&self, packet: &[u8]) -> Result<()> {
         debug!("Received {}-byte packet: {:?}", packet.len(), packet);
 
         let raw_packet = Bytes::copy_from_slice(packet);
 
-        self.bus
-            .send(Event::LocalOutboundPacket(
-                self.port_forward_rule.clone(),
-                self.virtual_port,
-                raw_packet,
-            ))
-            .await
+        self.bus.send(Event::LocalOutboundPacket(
+            self.port_forward_rule.clone(),
+            self.virtual_port,
+            raw_packet,
+        ))?;
+        Ok(())
     }
 
     async fn process_event(&mut self, event: Event) -> Result<()> {

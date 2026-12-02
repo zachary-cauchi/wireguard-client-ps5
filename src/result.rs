@@ -4,16 +4,13 @@ use std::{
     io,
 };
 
-use async_broadcast::RecvError;
 use boringtun::noise::errors::WireGuardError;
 use smoltcp::{
     socket::{tcp::ConnectError, udp},
     wire,
 };
-use tokio::task::JoinError;
+use tokio::{sync::broadcast::error::RecvError, task::JoinError};
 use tracing::subscriber::SetGlobalDefaultError;
-
-use crate::bus::Event;
 
 /// Root, program-wide error struct.
 #[derive(Debug)]
@@ -86,7 +83,6 @@ pub enum ErrorKind {
     UdpBindError(udp::BindError),
     Json(serde_json::Error),
     Axum(axum::Error),
-    BusBroadcastError(Box<async_broadcast::SendError<Event>>),
 }
 
 impl Display for ErrorKind {
@@ -114,7 +110,6 @@ impl Display for ErrorKind {
             UdpBindError(e) => write!(f, "Error binding to virtual UDP socket. Error: {e}"),
             Json(e) => write!(f, "JSON serialization/deserialization error ({e})"),
             Axum(e) => write!(f, "Axum/web server error ({e})"),
-            BusBroadcastError(_) => write!(f, "Bus broadcast error. Channel closed."),
         }
     }
 }
@@ -131,7 +126,6 @@ impl std::error::Error for Error {
             UdpBindError(e) => Some(e),
             Json(e) => Some(e),
             Axum(e) => Some(e),
-            BusBroadcastError(e) => Some(e),
             _ => None,
         }
     }
@@ -175,9 +169,11 @@ impl From<WireGuardError> for ErrorKind {
 
 impl From<RecvError> for ErrorKind {
     fn from(value: RecvError) -> Self {
+        use RecvError::*;
+
         match value {
-            RecvError::Closed => Self::BusClosed,
-            RecvError::Overflowed(n) => Self::BusLagged(n),
+            Closed => Self::BusClosed,
+            Lagged(n) => Self::BusLagged(n),
         }
     }
 }
@@ -221,12 +217,6 @@ impl From<serde_json::Error> for ErrorKind {
 impl From<axum::Error> for ErrorKind {
     fn from(value: axum::Error) -> Self {
         Self::Axum(value)
-    }
-}
-
-impl From<async_broadcast::SendError<Event>> for ErrorKind {
-    fn from(value: async_broadcast::SendError<Event>) -> Self {
-        Self::BusBroadcastError(Box::new(value))
     }
 }
 

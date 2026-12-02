@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-async-broadcast = "0.7.2"
 axum = { version = "0.8.9", no-default-features = true, features = ["http1", "matched-path", "tokio", "tower-log", "tracing", "ws"] }
 base64 = "0.23.1"
 boringtun = "0.7.1"

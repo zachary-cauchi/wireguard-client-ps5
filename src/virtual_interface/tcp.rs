@@ -111,7 +111,7 @@ impl TcpVirtualInterface {
                     }
                 },
                 _ = self.poll_sleep.sleep() => {
-                    if let Err(e) = self.process_pending_stack_packets().await {
+                    if let Err(e) = self.process_pending_stack_packets() {
                         warn!("Failed to process virtual interface packets. Error: {e}");
                     }
                 },
@@ -135,10 +135,10 @@ impl TcpVirtualInterface {
     /// * For each virtual port and handle, try send and receive packets if the socket can send/receive.
     /// * Calculate the next advised poll deadline.
     #[instrument(skip_all, err(level = Level::WARN))]
-    async fn process_pending_stack_packets(&mut self) -> Result<()> {
+    fn process_pending_stack_packets(&mut self) -> Result<()> {
         let processing_start = Instant::now();
 
-        self.remove_disconnected_clients().await?;
+        self.remove_disconnected_clients()?;
 
         let poll_result =
             self.interface
@@ -150,7 +150,7 @@ impl TcpVirtualInterface {
 
         self.send_pending_packets();
 
-        self.receive_incoming_packets().await;
+        self.receive_incoming_packets();
 
         // Once processing is done, calculate the next due sleep interval.
         let advisory_duration = self.interface.poll_delay(processing_start, &self.sockets);
@@ -201,7 +201,7 @@ impl TcpVirtualInterface {
     }
 
     #[instrument(skip_all)]
-    async fn receive_incoming_packets(&mut self) {
+    fn receive_incoming_packets(&mut self) {
         for (virtual_port, handle) in &self.virtual_port_handle_map {
             // SAFETY: We never insert non-TCP sockets into this set.
             let client_socket = self.sockets.get_mut::<tcp::Socket>(*handle);
@@ -227,7 +227,6 @@ impl TcpVirtualInterface {
                 if let Err(e) = self
                     .bus
                     .send(Event::LocalInboundPacket(*virtual_port, data))
-                    .await
                 {
                     error!("Failed to send LocalInboundPacket event. Error: {e}");
                 }
@@ -235,7 +234,7 @@ impl TcpVirtualInterface {
         }
     }
 
-    async fn remove_disconnected_clients(&mut self) -> Result<()> {
+    fn remove_disconnected_clients(&mut self) -> Result<()> {
         loop {
             let port_to_remove = 'pop_virtual_port: {
                 for (virtual_port, handle) in &self.virtual_port_handle_map {
@@ -256,9 +255,9 @@ impl TcpVirtualInterface {
                 return Ok(());
             };
 
-            self.bus
-                .send(Event::ClientDisconnected(virtual_port))
-                .await?
+            self.virtual_port_handle_map.remove(&virtual_port);
+
+            self.bus.send(Event::ClientDisconnected(virtual_port))?
         }
     }
 

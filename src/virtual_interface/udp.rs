@@ -141,7 +141,7 @@ impl UdpVirtualInterface {
 
         self.send_pending_packets();
 
-        self.recv_pending_packets().await;
+        self.recv_pending_packets();
 
         // Once processing is done, calculate the next due sleep interval.
         let advisory_duration = self
@@ -182,7 +182,7 @@ impl UdpVirtualInterface {
         }
     }
 
-    async fn recv_pending_packets(&mut self) {
+    fn recv_pending_packets(&mut self) {
         for (virtual_port, handle) in &self.virtual_port_handle_map {
             let client_socket = self.sockets.get_mut::<udp::Socket>(*handle);
 
@@ -198,14 +198,10 @@ impl UdpVirtualInterface {
                 }
             };
 
-            if let Err(e) = self
-                .bus
-                .send(Event::LocalInboundPacket(
-                    *virtual_port,
-                    Bytes::copy_from_slice(packet),
-                ))
-                .await
-            {
+            if let Err(e) = self.bus.send(Event::LocalInboundPacket(
+                *virtual_port,
+                Bytes::copy_from_slice(packet),
+            )) {
                 error!("Failed to send packet. Error: {e}");
             }
         }

@@ -102,13 +102,11 @@ impl UdpClientsSubystem {
             .update_last_transmit(virtual_port)
             .context("Updating virtual port stats")?;
 
-        self.bus
-            .send(Event::LocalOutboundPacket(
-                self.port_forward_rule.clone(),
-                virtual_port,
-                Bytes::copy_from_slice(datagram),
-            ))
-            .await?;
+        self.bus.send(Event::LocalOutboundPacket(
+            self.port_forward_rule.clone(),
+            virtual_port,
+            Bytes::copy_from_slice(datagram),
+        ))?;
 
         Ok(())
     }
