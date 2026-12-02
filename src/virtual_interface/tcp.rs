@@ -154,10 +154,7 @@ impl TcpVirtualInterface {
 
         // Once processing is done, calculate the next due sleep interval.
         let advisory_duration = self.interface.poll_delay(processing_start, &self.sockets);
-        self.poll_sleep = InterfacePollSleep::from_advisory_duration(
-            advisory_duration,
-            self.virtual_port_handle_map.len(),
-        );
+        self.poll_sleep = InterfacePollSleep::from_advisory_duration(advisory_duration);
 
         Ok(())
     }
