@@ -1,15 +1,18 @@
+pub mod rx;
+pub mod tx;
+
 use std::collections::VecDeque;
+use std::fmt::Display;
 use std::net::SocketAddr;
 use std::ops::Range;
 use std::sync::{Arc, RwLock};
 
-use bytes::Bytes;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 use tracing::{Level, debug, info, instrument, trace, warn};
 
 use crate::bus::{Event, EventBus};
+use crate::client_acceptor::tcp::{rx::TcpClientRx, tx::TcpClientTx};
 use crate::config::{PortForwardRule, Protocol, VirtualPort};
 use crate::result::{Error, WrapWithMsg};
 use crate::{ErrorKind, Result};
@@ -73,7 +76,13 @@ impl TcpClientsSubsystem {
         Ok(())
     }
 
-    /// When receiving a new stream, spawn a task to handle that stream.
+    /// Performs the following steps for a given socket:
+    ///
+    /// * Assign a new virtual port from the port pool.
+    /// * Split the stream into a read half and a write half.
+    /// * Spawn two subsystems, each responsible for one half of the stream.
+    /// * Notify the event bus of the new connected client.
+    ///
     #[instrument(skip_all, fields(peer = %peer))]
     async fn process_socket(
         &self,
@@ -87,140 +96,66 @@ impl TcpClientsSubsystem {
             .virtual_port_pool
             .next()
             .context("Selecting virtual TCP port")?;
+        let assigned_virtual_port = Arc::new(assigned_virtual_port);
 
         debug!("Assigning virtual port {assigned_virtual_port}.");
 
-        let handler = TcpClientHandler {
-            stream,
-            peer,
-            bus: self.bus.clone(),
-            port_pool: self.virtual_port_pool.clone(),
-            virtual_port: assigned_virtual_port,
-            port_forward_rule: self.port_forward_rule.clone(),
-            is_closed: false,
-        };
+        let (read_half, write_half) = stream.into_split();
+        let child_token = token.child_token();
 
-        tokio::spawn(token.run_until_cancelled_owned(handler.run_loop()));
-
-        Ok(())
-    }
-}
-
-/// Wraps and manages a client TCP stream, routing packets to/from the client.
-struct TcpClientHandler {
-    stream: TcpStream,
-    peer: SocketAddr,
-    bus: EventBus,
-    port_pool: TcpPortPool,
-    virtual_port: VirtualPort,
-    port_forward_rule: PortForwardRule,
-    is_closed: bool,
-}
-
-impl TcpClientHandler {
-    #[instrument(name = "tcp_client", skip_all, fields(peer = %self.peer, virtual_port = %self.virtual_port))]
-    async fn run_loop(mut self) {
-        info!(
-            "Client started with port forwarding rule '{}'.",
-            self.port_forward_rule
+        let connected_event = Event::ClientConnected(
+            self.port_forward_rule.clone(),
+            assigned_virtual_port.virtual_port(),
         );
 
-        if let Err(e) = self.bus.send(Event::ClientConnected(
-            self.port_forward_rule.clone(),
-            self.virtual_port,
-        )) {
-            warn!("Failed to send ClientConnected notif. Error: {e}");
-            return;
+        let tx = TcpClientTx {
+            stream: write_half,
+            bus_receiver: self.bus.subscribe(),
+            peer,
+            virtual_port: assigned_virtual_port.clone(),
+            token: child_token.clone(),
         };
 
-        let mut rx_buf = [0; 1024 * 64];
+        let rx = TcpClientRx {
+            stream: read_half,
+            bus: self.bus.clone(),
+            peer,
+            port_forward_rule: self.port_forward_rule.clone(),
+            virtual_port: assigned_virtual_port,
+            token: child_token,
+        };
 
-        let mut bus_recv = self.bus.subscribe();
+        self.bus.send(connected_event)?;
 
-        loop {
-            if self.is_closed {
-                debug!("Stream is closed.");
-                break;
-            }
-
-            tokio::select! {
-                res = self.stream.read(&mut rx_buf) => {
-                    let packet = match res {
-                        Ok(0) => {
-                            debug!("Connection closed. Closing stream.");
-                            break;
-                        }
-                        Ok(p) => &rx_buf[..p],
-                        Err(e) => {
-                            warn!("Error reading from stream. Error: {e}");
-                            continue;
-                        }
-                    };
-                    if let Err(e) = self.process_packet(packet) {
-                        warn!("Failed to process packet. Error: {e}");
-                    }
-                }
-                event = bus_recv.recv_or_panic() => {
-                    if let Err(e) = self.process_event(event).await {
-                        warn!("Error encountered when processing event. Error: {e}")
-                    }
-                }
-            }
-        }
-
-        if let Err(e) = self.port_pool.release(self.virtual_port) {
-            warn!("Failed to release port. Error: {e}");
-        }
-
-        if let Err(e) = self.bus.send(Event::ClientDisconnected(self.virtual_port)) {
-            warn!("Failed to send client disconnection event. Error: {e}");
-        }
-
-        info!("Client connection closed.");
-    }
-
-    fn process_packet(&self, packet: &[u8]) -> Result<()> {
-        debug!("Received {}-byte packet: {:?}", packet.len(), packet);
-
-        let raw_packet = Bytes::copy_from_slice(packet);
-
-        self.bus.send(Event::LocalOutboundPacket(
-            self.port_forward_rule.clone(),
-            self.virtual_port,
-            raw_packet,
-        ))?;
-        Ok(())
-    }
-
-    async fn process_event(&mut self, event: Event) -> Result<()> {
-        debug!("Received event. Event: {event:?}");
-        match event {
-            Event::ClientDisconnected(vp) if vp == self.virtual_port => {
-                trace!("Client disconnected from virtual interface. Closing TCP connection.");
-
-                self.is_closed = true;
-                self.stream.shutdown().await?;
-            }
-            Event::LocalInboundPacket(vp, packet) if vp == self.virtual_port => {
-                trace!(
-                    "Sending packet from virtual port {vp} to client ({}).",
-                    self.peer
-                );
-
-                self.stream
-                    .writable()
-                    .await
-                    .context("Waiting to write packet to peer stream")?;
-
-                self.stream
-                    .write_all(&packet)
-                    .await
-                    .context("Writing the packet to the peer stream")?;
-            }
-            _ => {}
-        }
+        tokio::spawn(async move { tx.run_loop().await });
+        tokio::spawn(async move { rx.run_loop().await });
 
         Ok(())
+    }
+}
+
+/// Guard around a [VirtualPort] which releases it to its parent pool on drop.
+#[derive(Clone)]
+pub struct TcpVirtualPortGuard {
+    parent_pool: TcpPortPool,
+    virtual_port: VirtualPort,
+}
+
+impl TcpVirtualPortGuard {
+    fn virtual_port(&self) -> VirtualPort {
+        self.virtual_port
+    }
+}
+
+impl Display for TcpVirtualPortGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.virtual_port)
+    }
+}
+
+impl Drop for TcpVirtualPortGuard {
+    fn drop(&mut self) {
+        self.parent_pool.release(self.virtual_port).unwrap()
     }
 }
 
@@ -241,11 +176,15 @@ impl TcpPortPool {
         }
     }
 
-    pub fn next(&self) -> Result<VirtualPort> {
-        self.inner.write()?.next()
+    pub fn next(&self) -> Result<TcpVirtualPortGuard> {
+        let virtual_port = self.inner.write()?.next()?;
+        Ok(TcpVirtualPortGuard {
+            parent_pool: self.clone(),
+            virtual_port,
+        })
     }
 
-    pub fn release(&self, port: VirtualPort) -> Result<()> {
+    fn release(&self, port: VirtualPort) -> Result<()> {
         self.inner.write()?.release(port)
     }
 }
@@ -270,7 +209,6 @@ impl TcpPortPoolInner {
             .ok_or(Error::new(ErrorKind::PortPoolExhausted))
     }
 
-    #[instrument(skip(self), err(level = Level::WARN))]
     pub fn release(&mut self, port: VirtualPort) -> Result<()> {
         if !self.port_range.contains(&port.1) {
             return Err(Error::new(ErrorKind::BadValue("port outside range")));
@@ -281,6 +219,8 @@ impl TcpPortPoolInner {
         }
 
         self.queue.push_back(port.1);
+
+        trace!("Virtual port '{port}' released.");
 
         Ok(())
     }

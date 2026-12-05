@@ -74,7 +74,7 @@ fn get_addresses(
 const fn addr_to_cidr(ip: IpAddress) -> IpCidr {
     use IpAddress::*;
     match ip {
-        Ipv4(addr) => IpCidr::Ipv4(Ipv4Cidr::new(addr, 32)),
-        Ipv6(addr) => IpCidr::Ipv6(Ipv6Cidr::new(addr, 128)),
+        Ipv4(addr) => IpCidr::Ipv4(Ipv4Cidr::new(addr, std::net::Ipv4Addr::BITS as u8)),
+        Ipv6(addr) => IpCidr::Ipv6(Ipv6Cidr::new(addr, std::net::Ipv6Addr::BITS as u8)),
     }
 }
