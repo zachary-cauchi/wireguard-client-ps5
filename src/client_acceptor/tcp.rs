@@ -13,8 +13,9 @@ use tracing::{Level, debug, info, instrument, trace, warn};
 
 use crate::bus::{Event, EventBus};
 use crate::client_acceptor::tcp::{rx::TcpClientRx, tx::TcpClientTx};
-use crate::config::{PortForwardRule, Protocol, VirtualPort};
+use crate::config::PortForwardRule;
 use crate::result::{Error, WrapWithMsg};
+use crate::types::{Protocol, VirtualPort};
 use crate::{ErrorKind, Result};
 
 /// Handles spawning of TCP streams from incoming connections and outbound events.

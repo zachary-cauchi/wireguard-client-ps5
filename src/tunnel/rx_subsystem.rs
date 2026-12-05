@@ -8,9 +8,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Level, debug, enabled, info, instrument, trace, warn};
 
 use crate::bus::{Event, EventBus};
-use crate::config::Protocol;
 use crate::result::Error;
 use crate::tunnel::{MAX_BUF_SIZE, Tunnel};
+use crate::types::Protocol;
 use crate::{ErrorKind, Result};
 
 /// Subsystem for handling incoming packets from a Wireguard tunnel.

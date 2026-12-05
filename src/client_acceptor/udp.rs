@@ -15,8 +15,9 @@ use tracing::{Level, info, instrument, trace, warn};
 use crate::{
     ErrorKind, Result,
     bus::{Event, EventBus},
-    config::{PortForwardRule, Protocol, VirtualPort},
+    config::PortForwardRule,
     result::{Error, WrapWithMsg},
+    types::{Protocol, VirtualPort},
 };
 
 pub struct UdpClientsSubystem {

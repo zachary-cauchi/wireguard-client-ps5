@@ -18,8 +18,9 @@ use tracing::{debug, error, info, instrument, trace, warn};
 use crate::{
     Result,
     bus::{Event, EventBus},
-    config::{PortForwardRule, Protocol, VirtualPort},
+    config::PortForwardRule,
     result::WrapWithMsg,
+    types::{Protocol, VirtualPort},
 };
 
 const BUS_VIEWER_HTML: &str = include_str!("../static/bus.html");

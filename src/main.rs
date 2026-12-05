@@ -4,6 +4,7 @@ pub mod config;
 pub mod logging;
 pub mod result;
 pub mod tunnel;
+pub mod types;
 pub mod virtual_interface;
 pub mod virtual_net_stack;
 pub mod webserver;
@@ -20,10 +21,11 @@ pub use crate::result::{ErrorKind, Result};
 use crate::{
     bus::EventBus,
     client_acceptor::{tcp::TcpClientsSubsystem, udp::UdpClientsSubystem},
-    config::{Config, PortForwardRule, Protocol, get_config},
+    config::{Config, PortForwardRule, get_config},
     logging::Ps5LoggingBuilder,
     result::WrapWithMsg,
     tunnel::Tunnel,
+    types::Protocol,
     virtual_interface::{tcp::TcpVirtualInterface, udp::UdpVirtualInterface},
     virtual_net_stack::VirtualNetStack,
     webserver::WebserverSubsystem,

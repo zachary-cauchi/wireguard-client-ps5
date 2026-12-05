@@ -7,8 +7,9 @@ use tracing::{instrument, warn};
 
 use crate::{
     ErrorKind, Result,
-    config::{PortForwardRule, Protocol, VirtualPort},
+    config::PortForwardRule,
     result::Error,
+    types::{Protocol, VirtualPort},
 };
 
 /// A broadcast-based event bus for relaying network packets or events.

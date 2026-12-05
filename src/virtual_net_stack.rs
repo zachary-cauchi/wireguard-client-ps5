@@ -8,8 +8,8 @@ use tracing::{debug, instrument, warn};
 
 use crate::Result;
 use crate::bus::{Event, EventBus};
-use crate::config::Protocol;
 use crate::result::WrapWithMsg;
+use crate::types::Protocol;
 
 /// Defines a Virtual network device which routes IP packets.
 pub struct VirtualNetStack {
