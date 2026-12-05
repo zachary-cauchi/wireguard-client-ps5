@@ -21,7 +21,7 @@ use crate::{
     bus::EventBus,
     client_acceptor::{tcp::TcpClientsSubsystem, udp::UdpClientsSubystem},
     config::{Config, PortForwardRule, Protocol, get_config},
-    logging::{Ps5LoggingBuilder, klog_log},
+    logging::Ps5LoggingBuilder,
     result::WrapWithMsg,
     tunnel::Tunnel,
     virtual_interface::{tcp::TcpVirtualInterface, udp::UdpVirtualInterface},
@@ -34,7 +34,7 @@ async fn main() {
     let config = match get_config() {
         Ok(c) => Arc::new(c),
         Err(e) => {
-            klog_log(format_args!("Config parse failed. Error: {e}"));
+            klog_log!("Config parse failed. Error: {e}");
 
             Toast::new("Config parse failed.")
                 .sub("Check config and rerun.")

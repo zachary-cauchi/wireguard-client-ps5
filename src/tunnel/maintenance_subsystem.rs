@@ -67,10 +67,7 @@ impl MaintenanceSubsystem {
         match res {
             TunnResult::Done => {}
             TunnResult::WriteToNetwork(pkt) => {
-                debug!(
-                    "Writing {}-byte packet to network. Packet: {pkt:?}",
-                    pkt.len()
-                );
+                debug!("Writing {}-byte packet to network.", pkt.len());
 
                 self.tunnel.endpoint.send_full_slice(pkt).await?;
             }

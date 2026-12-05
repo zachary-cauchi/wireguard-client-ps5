@@ -296,7 +296,7 @@ impl TcpVirtualInterface {
         virtual_port: VirtualPort,
         packet: Bytes,
     ) -> Result<()> {
-        trace!("Received outbound packet. Packet: {packet:?}");
+        trace!("Received outbound {}-byte packet.", packet.len());
 
         let queue = self
             .packet_queues
@@ -336,6 +336,7 @@ impl TcpVirtualInterface {
             "Connecting client via {}->{}:{}",
             port_forward.dest_addr, local_endpoint.0, local_endpoint.1
         );
+
         client_socket.connect(context, port_forward.dest_addr, local_endpoint)?;
 
         trace!("Client socket configured.");

@@ -83,7 +83,8 @@ impl std::io::Write for KLogWriter {
 struct StdWriter {}
 
 impl std::io::Write for StdWriter {
-    /// Truncate msgs to 1,023 bytes max to keep in line with klog limitation.
+    /// Write msgs to stdout.
+    /// Truncates msgs to 1,023 bytes max to keep in line with klog limitation.
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         const LEN_CUTOFF: usize = 1024;
 

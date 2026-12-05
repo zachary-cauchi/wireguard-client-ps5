@@ -61,10 +61,7 @@ impl RxSubsystem {
 
     /// Processes a new incoming datagram.
     async fn rx_entry(&self, datagram: &[u8], tx_buf: &mut [u8]) -> Result<()> {
-        trace!(
-            "Received {}-byte packet. Processing. Packet: {datagram:?}",
-            datagram.len()
-        );
+        trace!("Received {}-byte packet. Processing.", datagram.len());
 
         let tunn_result = self
             .tunnel
