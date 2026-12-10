@@ -1,6 +1,5 @@
 use std::net::IpAddr;
 
-// use async_broadcast::{InactiveReceiver, Receiver, RecvError, Sender};
 use bytes::Bytes;
 use tokio::sync::broadcast;
 use tracing::{instrument, warn};
@@ -87,18 +86,3 @@ pub enum Event {
     /// Virtual interface device received new packets.
     DeviceReceivedNewPacket(Protocol),
 }
-
-// pub struct NewEventBus {
-//     inner: HashMap<EventKey, (mpsc::Sender<Event>, Option<mpsc::Receiver<Event>>)>,
-// }
-
-// #[derive(Clone, Copy, Debug, Hash)]
-// pub enum EventKey {
-//     TcpClientConnected,
-//     TcpClientDisconnected,
-//     LocalOutboundPacket,
-//     LocalInboundPacket,
-//     PacketFromWG,
-//     PacketToWG,
-//     DeviceReceivedNewPacket(Protocol),
-// }

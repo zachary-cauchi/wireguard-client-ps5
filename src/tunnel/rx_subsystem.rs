@@ -26,37 +26,39 @@ impl RxSubsystem {
 
     #[instrument(name = "rx", skip_all)]
     pub async fn run_loop(self, token: CancellationToken) -> Result<()> {
-        let mut rx_buf = [0u8; MAX_BUF_SIZE];
-        let mut tx_buf = [0u8; MAX_BUF_SIZE];
-
         info!("RX - Started.");
 
-        loop {
-            tokio::select! {
-                res = self.tunnel.endpoint.recv(&mut rx_buf) => {
-                    let datagram = match res {
-                        Ok(datagram) => datagram,
-                        Err(e) => {
-                            warn!("Error waiting for incoming datagrams. Error: {e}");
-                            continue;
-                        }
-                    };
+        let res = token.run_until_cancelled(self.main_entry()).await;
 
-                    if let Err(e) = self.rx_entry(datagram, &mut tx_buf).await {
-                        warn!("Error processing datagram. Error: {e}");
-                    }
-                },
-                _ = token.cancelled() => {
-                    debug!("Cancellation caught. exiting.");
-
-                    break;
-                }
-            }
+        match res {
+            Some(res) => res?,
+            None => debug!("Cancellation caught. exiting."),
         }
 
         info!("RX - Stopped.");
 
         Ok(())
+    }
+
+    async fn main_entry(&self) -> Result<()> {
+        let mut rx_buf = [0u8; MAX_BUF_SIZE];
+        let mut tx_buf = [0u8; MAX_BUF_SIZE];
+
+        loop {
+            let res = self.tunnel.endpoint.recv(&mut rx_buf).await;
+
+            let datagram = match res {
+                Ok(datagram) => datagram,
+                Err(e) => {
+                    warn!("Error waiting for incoming datagrams. Error: {e}");
+                    continue;
+                }
+            };
+
+            if let Err(e) = self.rx_entry(datagram, &mut tx_buf).await {
+                warn!("Error processing datagram. Error: {e}");
+            }
+        }
     }
 
     /// Processes a new incoming datagram.
