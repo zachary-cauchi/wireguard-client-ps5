@@ -51,7 +51,8 @@ impl VirtualNetStack {
     }
 }
 
-/// A Handles receiving of Wireguard peer packets meant for local clients and queues them.
+/// A subsystem task that handles receiving of Wireguard peer packets meant for local clients and queues them
+/// for the device to process.
 struct VirtualNetStackFeeder {
     protocol: Protocol,
     packet_queue: Arc<Mutex<VecDeque<Bytes>>>,

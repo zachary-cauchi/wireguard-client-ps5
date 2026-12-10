@@ -21,11 +21,11 @@ pub use crate::result::{ErrorKind, Result};
 use crate::{
     bus::EventBus,
     client_acceptor::{tcp::TcpClientsSubsystem, udp::UdpClientsSubystem},
-    config::{Config, PortForwardRule, get_config},
+    config::{Config, get_config},
     logging::Ps5LoggingBuilder,
     result::WrapWithMsg,
     tunnel::Tunnel,
-    types::Protocol,
+    types::{PortForwardRule, Protocol},
     virtual_interface::{tcp::TcpVirtualInterface, udp::UdpVirtualInterface},
     virtual_net_stack::VirtualNetStack,
     webserver::WebserverSubsystem,

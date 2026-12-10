@@ -19,8 +19,7 @@ use crate::{
         Event::{self},
         EventBus,
     },
-    config::PortForwardRule,
-    types::{Protocol, VirtualPort},
+    types::{PortForwardRule, Protocol, VirtualPort},
     virtual_interface::{InterfacePollSleep, get_addresses},
     virtual_net_stack::VirtualNetStack,
 };

@@ -9,7 +9,7 @@ use crate::{
     Result,
     bus::{Event, EventBus},
     client_acceptor::tcp::TcpVirtualPortGuard,
-    config::PortForwardRule,
+    types::PortForwardRule,
 };
 
 /// Rx / read half of a TCP client connection handler.

@@ -5,7 +5,7 @@ use smoltcp::{
     wire::{IpAddress, IpCidr, Ipv4Cidr, Ipv6Cidr},
 };
 
-use crate::{config::PortForwardRule, types::Protocol};
+use crate::types::{PortForwardRule, Protocol};
 
 pub mod tcp;
 pub mod udp;

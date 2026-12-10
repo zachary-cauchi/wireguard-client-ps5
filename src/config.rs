@@ -1,79 +1,20 @@
 use std::{
-    fmt::Display,
     fs::File,
     io::Write,
-    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    net::IpAddr,
     path::{Path, PathBuf},
     str::FromStr,
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use serde::{Deserialize, Deserializer, Serialize, de};
+use serde::{Deserialize, Deserializer, de};
 use tracing::{debug, instrument, level_filters::LevelFilter, warn};
 
 use crate::{
     ErrorKind, Result,
     result::{Error, WrapWithMsg},
-    types::Protocol,
+    types::PortForwardRule,
 };
-
-/// Defines a port forwarding rule from the given source socket
-/// to the destination socket, using the specified transport protocol.
-#[derive(Debug, Clone, Deserialize)]
-pub struct PortForwardRule {
-    pub source_addr: SocketAddr,
-    pub dest_addr: SocketAddr,
-    pub protocol: Protocol,
-}
-
-impl Display for PortForwardRule {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}:{}:{}",
-            self.source_addr, self.dest_addr, self.protocol
-        )
-    }
-}
-
-impl Serialize for PortForwardRule {
-    fn serialize<S>(&self, serializer: S) -> std::prelude::v1::Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.collect_str(self)
-    }
-}
-
-impl PortForwardRule {
-    pub fn try_new(
-        source_addr: impl ToSocketAddrs,
-        dest_addr: impl ToSocketAddrs,
-        protocol: Protocol,
-    ) -> Result<Self> {
-        let source_addr =
-            source_addr
-                .to_socket_addrs()?
-                .next()
-                .ok_or(Error::new(ErrorKind::BadValue(
-                    "No source address returned",
-                )))?;
-
-        let dest_addr =
-            dest_addr
-                .to_socket_addrs()?
-                .next()
-                .ok_or(Error::new(ErrorKind::BadValue(
-                    "No destination address returned",
-                )))?;
-
-        Ok(Self {
-            source_addr,
-            dest_addr,
-            protocol,
-        })
-    }
-}
 
 pub const ROOT_DIR_STR: &str = "/data/wireguard-client";
 pub const CFG_FILENAME: &str = "wg0.toml";

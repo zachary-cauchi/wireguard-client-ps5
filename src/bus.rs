@@ -7,16 +7,14 @@ use tracing::{instrument, warn};
 
 use crate::{
     ErrorKind, Result,
-    config::PortForwardRule,
     result::Error,
-    types::{Protocol, VirtualPort},
+    types::{PortForwardRule, Protocol, VirtualPort},
 };
 
 /// A broadcast-based event bus for relaying network packets or events.
 #[derive(Clone)]
 pub struct EventBus {
     sender: broadcast::Sender<Event>,
-    // keepalive: InactiveReceiver<Event>,
 }
 
 impl EventBus {
