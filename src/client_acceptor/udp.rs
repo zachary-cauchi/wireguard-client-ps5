@@ -1,3 +1,6 @@
+pub mod rx;
+pub mod tx;
+
 use std::{
     collections::{HashMap, VecDeque},
     net::{IpAddr, SocketAddr},
@@ -6,27 +9,26 @@ use std::{
     time::Instant,
 };
 
-use bytes::Bytes;
 use priority_queue::DoublePriorityQueue;
 use tokio::net::UdpSocket;
-use tokio_util::sync::CancellationToken;
-use tracing::{Level, info, instrument, trace, warn};
+use tracing::warn;
 
 use crate::{
     ErrorKind, Result,
-    bus::{Event, EventBus},
+    bus::EventBus,
+    client_acceptor::udp::{rx::UdpRxSubsystem, tx::UdpTxSubsystem},
     result::{Error, WrapWithMsg},
     types::{PortForwardRule, Protocol, VirtualPort},
 };
 
-pub struct UdpClientsSubystem {
+pub struct UdpClientsSubystemsBuilder {
     port_forward_rule: PortForwardRule,
     socket: UdpSocket,
     bus: EventBus,
     port_pool: UdpPortPool,
 }
 
-impl UdpClientsSubystem {
+impl UdpClientsSubystemsBuilder {
     pub async fn new(bus: EventBus, port_forward_rule: PortForwardRule) -> Result<Self> {
         if port_forward_rule.protocol != Protocol::Udp {
             return Err(Error::new(ErrorKind::BadValue("Non-UDP rule supplied")));
@@ -43,112 +45,23 @@ impl UdpClientsSubystem {
         })
     }
 
-    #[instrument(name = "udp_clients", skip_all, err(level = Level::ERROR))]
-    pub async fn run_loop(mut self, token: CancellationToken) -> Result<()> {
-        info!("UDP CLIENTS - Started.");
+    pub fn build_subsystems(self) -> (UdpTxSubsystem, UdpRxSubsystem) {
+        let socket = Arc::new(self.socket);
 
-        let mut rx_buf = [0u8; 64 * 1024];
-
-        let mut receiver = self.bus.subscribe();
-
-        loop {
-            tokio::select! {
-                res = self.socket.recv_from(&mut rx_buf) => {
-                    let (byte_count, peer) = match res {
-                        Ok(ok) => ok,
-                        Err(e) => {
-                            warn!("Failed to receive datagram from peer. Error: {e}");
-                            continue;
-                        }
-                    };
-
-                    let datagram = &rx_buf[0..byte_count];
-
-                    if let Err(e) = self.recv_datagram(datagram, peer).await {
-                        warn!("Failed to process datagram from peer {peer}. Error: {e}");
-                        continue;
-                    }
-                }
-                event = receiver.recv_or_panic() => {
-                    if let Err(e) = self.process_event(event).await {
-                        warn!("Failed to process event. Error: {e}");
-                        continue;
-                    }
-                }
-                _ = token.cancelled() => {
-                    info!("Cancellation triggered. Exiting.");
-                    break;
-                }
-            }
-        }
-
-        info!("UDP CLIENTS - Stopped.");
-        Ok(())
-    }
-
-    #[instrument(skip(self, datagram), err(level = Level::WARN))]
-    async fn recv_datagram(&mut self, datagram: &[u8], peer: SocketAddr) -> Result<()> {
-        let virtual_port = self
-            .port_pool
-            .next(&peer)
-            .context("Assigning virtual port for peer")?;
-
-        trace!(
-            "Received {}-byte datagram. Assigned port: {virtual_port}",
-            datagram.len()
-        );
-
-        self.port_pool
-            .update_last_transmit(virtual_port)
-            .context("Updating virtual port stats")?;
-
-        self.bus.send(Event::LocalOutboundPacket(
-            self.port_forward_rule.clone(),
-            virtual_port,
-            Bytes::copy_from_slice(datagram),
-        ))?;
-
-        Ok(())
-    }
-
-    /// Process inbound packets which need to be forwarded to a peer.
-    #[instrument(skip_all, err(level = Level::ERROR))]
-    async fn process_event(&mut self, event: Event) -> Result<()> {
-        let (port, datagram) = match event {
-            Event::LocalInboundPacket(VirtualPort(Protocol::Udp, port), datagram) => {
-                (port, datagram)
-            }
-            _ => return Ok(()),
+        let tx = UdpTxSubsystem {
+            socket: socket.clone(),
+            bus: self.bus.subscribe(),
+            port_pool: self.port_pool.clone(),
         };
 
-        let Some(peer) = self.port_pool.get_peer_address(port)? else {
-            return Ok(());
+        let rx = UdpRxSubsystem {
+            socket,
+            bus: self.bus,
+            port_forward_rule: self.port_forward_rule,
+            port_pool: self.port_pool,
         };
 
-        self.socket.writable().await?;
-
-        self.send_full_slice(peer, &datagram).await?;
-
-        Ok(())
-    }
-
-    /// Send all bytes in the given datagram to the peer client.
-    /// If not all the packet was sent, then a sub-slice is made over the remaining bytes
-    /// and that slice is sent, repeating this process until the full original datagram is sent.
-    async fn send_full_slice(&self, peer: SocketAddr, datagram: &[u8]) -> Result<()> {
-        let mut pending_bytes = datagram;
-
-        while !pending_bytes.is_empty() {
-            let sent_bytes_count = self.socket.send_to(pending_bytes, peer).await?;
-
-            trace!("Sent {sent_bytes_count} bytes.");
-
-            pending_bytes = pending_bytes.split_at(sent_bytes_count).1;
-        }
-
-        trace!("Datagram sent successfully.");
-
-        Ok(())
+        (tx, rx)
     }
 }
 

@@ -20,7 +20,7 @@ use tracing::{error, info};
 pub use crate::result::{ErrorKind, Result};
 use crate::{
     bus::EventBus,
-    client_acceptor::{tcp::TcpClientsSubsystem, udp::UdpClientsSubystem},
+    client_acceptor::{tcp::TcpClientsSubsystem, udp::UdpClientsSubystemsBuilder},
     config::{Config, get_config},
     logging::Ps5LoggingBuilder,
     result::WrapWithMsg,
@@ -185,17 +185,24 @@ async fn spawn_tasks(
 
     for port_forward_rule in port_forward_rules {
         let bus = bus.clone();
-        let token = token.clone();
 
         match port_forward_rule.protocol {
             Protocol::Tcp => {
+                let token = token.clone();
                 let subsystem =
                     TcpClientsSubsystem::new(bus.clone(), port_forward_rule.clone()).await?;
                 tasks.spawn(async move { subsystem.run_loop(token).await });
             }
             Protocol::Udp => {
-                let subsystem = UdpClientsSubystem::new(bus, port_forward_rule.clone()).await?;
-                tasks.spawn(async move { subsystem.run_loop(token).await });
+                let (tx, rx) = UdpClientsSubystemsBuilder::new(bus, port_forward_rule.clone())
+                    .await?
+                    .build_subsystems();
+
+                let token_tx = token.clone();
+                let token_rx = token.clone();
+
+                tasks.spawn(async move { tx.run_loop(token_tx).await });
+                tasks.spawn(async move { rx.run_loop(token_rx).await });
             }
         }
     }

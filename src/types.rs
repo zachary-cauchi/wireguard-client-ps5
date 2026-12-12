@@ -1,5 +1,6 @@
 use std::{
     fmt::Display,
+    marker::PhantomData,
     net::{SocketAddr, ToSocketAddrs},
 };
 
@@ -34,6 +35,52 @@ impl Serialize for Protocol {
         serializer.collect_str(self)
     }
 }
+
+pub trait ProtocolType {
+    fn protocol() -> Protocol;
+}
+
+macro_rules! protocol_struct {
+    ($name:ident, $proto:expr, $display:literal) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct $name;
+
+        impl ProtocolType for $name {
+            #[inline]
+            fn protocol() -> Protocol {
+                $proto
+            }
+        }
+
+        impl Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str($display)
+            }
+        }
+    };
+}
+
+/// A virtual port on the virtual TCP/IP stack.
+#[derive(Debug, Clone, Copy)]
+pub struct NewVirtualPort<Proto> {
+    pub port: u16,
+    _marker: PhantomData<Proto>,
+}
+
+impl<Proto> Display for NewVirtualPort<Proto>
+where
+    Proto: ProtocolType,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", Proto::protocol(), self.port)
+    }
+}
+
+protocol_struct!(Tcp, Protocol::Tcp, "TCP");
+protocol_struct!(Udp, Protocol::Udp, "UDP");
+
+pub type VirtualTcpPort = NewVirtualPort<Tcp>;
+pub type VirtualUdpPort = NewVirtualPort<Udp>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct VirtualPort(pub Protocol, pub u16);
