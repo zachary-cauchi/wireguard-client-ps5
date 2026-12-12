@@ -17,7 +17,7 @@ pub struct EventBus {
 }
 
 impl EventBus {
-    pub const CHANNEL_CAPACITY: usize = 64;
+    pub const CHANNEL_CAPACITY: usize = 256;
 
     pub fn new() -> Self {
         let (sender, _) = broadcast::channel(Self::CHANNEL_CAPACITY);
