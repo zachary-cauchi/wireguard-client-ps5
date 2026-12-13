@@ -4,7 +4,12 @@ use std::{
     io,
 };
 
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use boringtun::noise::errors::WireGuardError;
+use serde_json::json;
 use smoltcp::{
     socket::{tcp::ConnectError, udp},
     wire,
@@ -83,6 +88,7 @@ pub enum ErrorKind {
     UdpBindError(udp::BindError),
     Json(serde_json::Error),
     Axum(axum::Error),
+    FromStr(Cow<'static, str>),
 }
 
 impl Display for ErrorKind {
@@ -110,6 +116,7 @@ impl Display for ErrorKind {
             UdpBindError(e) => write!(f, "Error binding to virtual UDP socket. Error: {e}"),
             Json(e) => write!(f, "JSON serialization/deserialization error ({e})"),
             Axum(e) => write!(f, "Axum/web server error ({e})"),
+            FromStr(msg) => write!(f, "Str deserialization error ({msg})"),
         }
     }
 }
@@ -226,6 +233,17 @@ where
 {
     fn from(value: E) -> Self {
         Self::new(value.into())
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let body = json!({
+            "success": false,
+            "msg": &self.to_string()
+        });
+
+        (StatusCode::INTERNAL_SERVER_ERROR, body.to_string()).into_response()
     }
 }
 

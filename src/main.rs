@@ -146,8 +146,8 @@ async fn spawn_tasks(
     {
         let bus = bus.clone();
         let token = token.clone();
-        let subsystem = WebserverSubsystem::new(bus);
-        tasks.spawn(async move { subsystem.run_subsystem(token).await });
+        let subsystem = WebserverSubsystem::new(bus, token);
+        tasks.spawn(async move { subsystem.run_subsystem().await });
     }
 
     {

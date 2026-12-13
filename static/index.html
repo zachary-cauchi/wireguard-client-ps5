@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <title>Wireguard PS5 client - Admin page</title>
+    </head>
+    <body>
+        <h1>Admin page</h1>
+        <button type="button" commandfor="client-shutdown" command="show-modal">
+            Shut down client
+        </button>
+
+        <dialog id="client-shutdown">
+            <div class="dialog-wrapper">
+                <form>
+                    <fieldset>
+                        <legend>What action should be taken by the client?</legend>
+                        <div>
+                            <select name="action" id="shutdown-action-select" required>
+                                <option value="">--Select power action--</option>
+                                <option value="shutdown">Shutdown</option>
+                                <option value="restart">Restart</option>
+                            </select>
+                        </div>
+                    </fieldset>
+                </form>
+                <p class="warning" hidden>A valid action must be selected.</p>
+                <button type="submit" commandfor="client-shutdown" command="request-close">Submit</button>
+            </div>
+        </dialog>
+        <script>
+          const dialog = document.querySelector("#client-shutdown");
+          const dropdown = document.querySelector("form").elements["action"];
+          const warningLabel = document.querySelector(".warning");
+
+          function handle_power_response(response) {
+            console.debug(`Power API URL response: ${response.json()}`)
+          }
+
+          dialog.addEventListener("cancel", (e) => {
+            if (!e.cancelable) return;
+
+            let action = dropdown.value;
+
+            if (action === "") {
+              warningLabel.hidden = false;
+              e.preventDefault();
+              return;
+            }
+
+            let power_api_url = `/power/${action}`;
+
+            console.debug(`Sending power API request. URL: '${power_api_url}'`);
+
+            fetch(power_api_url)
+              .catch((err) => console.error(`Error sending power action. Error: ${err}`))
+              .then((response) => handle_power_response(response))
+              ;
+          });
+
+        </script>
+    </body>
+</html>
