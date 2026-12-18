@@ -6,7 +6,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ErrorKind, result::Error};
+use crate::result::Error;
 
 /// Packet/transport protocol type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -134,21 +134,15 @@ impl PortForwardRule {
         dest_addr: impl ToSocketAddrs,
         protocol: Protocol,
     ) -> crate::Result<Self> {
-        let source_addr =
-            source_addr
-                .to_socket_addrs()?
-                .next()
-                .ok_or(Error::new(ErrorKind::BadValue(
-                    "No source address returned",
-                )))?;
+        let source_addr = source_addr
+            .to_socket_addrs()?
+            .next()
+            .ok_or(Error::bad_value("No source address returned"))?;
 
-        let dest_addr =
-            dest_addr
-                .to_socket_addrs()?
-                .next()
-                .ok_or(Error::new(ErrorKind::BadValue(
-                    "No destination address returned",
-                )))?;
+        let dest_addr = dest_addr
+            .to_socket_addrs()?
+            .next()
+            .ok_or(Error::bad_value("No destination address returned"))?;
 
         Ok(Self {
             source_addr,

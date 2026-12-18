@@ -5,8 +5,8 @@ pub mod logging;
 pub mod result;
 pub mod tunnel;
 pub mod types;
+pub mod virtual_device;
 pub mod virtual_interface;
-pub mod virtual_net_stack;
 pub mod webserver;
 
 use std::sync::Arc;
@@ -26,8 +26,8 @@ use crate::{
     result::WrapWithMsg,
     tunnel::Tunnel,
     types::{PortForwardRule, Protocol},
+    virtual_device::VirtualDevice,
     virtual_interface::{tcp::TcpVirtualInterface, udp::UdpVirtualInterface},
-    virtual_net_stack::VirtualNetStack,
     webserver::WebserverSubsystem,
 };
 
@@ -83,8 +83,8 @@ async fn main_loop(config: Arc<Config>) -> Result<()> {
 
     info!("Tunnel initialised.");
 
-    let tcp_virtual_device = VirtualNetStack::new(Protocol::Tcp, config.general.mtu, bus.clone());
-    let udp_virtual_device = VirtualNetStack::new(Protocol::Udp, config.general.mtu, bus.clone());
+    let tcp_virtual_device = VirtualDevice::new(Protocol::Tcp, config.general.mtu, bus.clone());
+    let udp_virtual_device = VirtualDevice::new(Protocol::Udp, config.general.mtu, bus.clone());
 
     let tcp_virtual_interface = TcpVirtualInterface::new(
         config.interface.address.ip_addr,

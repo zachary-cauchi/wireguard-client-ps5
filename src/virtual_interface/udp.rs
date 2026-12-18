@@ -20,8 +20,8 @@ use crate::{
         EventBus,
     },
     types::{PortForwardRule, Protocol, VirtualPort},
+    virtual_device::VirtualDevice,
     virtual_interface::{InterfacePollSleep, get_addresses},
-    virtual_net_stack::VirtualNetStack,
 };
 
 const DATA_BUFFER_SIZE: usize = 64 * 1024;
@@ -30,7 +30,7 @@ const META_BUFFER_SIZE: usize = 16;
 pub struct UdpVirtualInterface {
     origin_peer_ip: IpAddr,
     bus: EventBus,
-    device: VirtualNetStack,
+    device: VirtualDevice,
     sockets: SocketSet<'static>,
     interface: Interface,
     virtual_port_handle_map: HashMap<VirtualPort, SocketHandle>,
@@ -44,7 +44,7 @@ impl UdpVirtualInterface {
         origin_peer_ip: IpAddr,
         port_forwards: &[PortForwardRule],
         bus: EventBus,
-        mut device: VirtualNetStack,
+        mut device: VirtualDevice,
     ) -> Result<Self> {
         debug!("Initialising UDP virtual interface.");
 

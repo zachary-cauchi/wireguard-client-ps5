@@ -31,7 +31,7 @@ pub struct UdpClientsSubystemsBuilder {
 impl UdpClientsSubystemsBuilder {
     pub async fn new(bus: EventBus, port_forward_rule: PortForwardRule) -> Result<Self> {
         if port_forward_rule.protocol != Protocol::Udp {
-            return Err(Error::new(ErrorKind::BadValue("Non-UDP rule supplied")));
+            return Err(Error::bad_value("Non-UDP rule supplied"));
         }
 
         let socket = UdpSocket::bind(port_forward_rule.source_addr).await?;
@@ -149,24 +149,24 @@ impl UdpPortPool {
             .map(|port_usage| port_usage.len())
             .unwrap_or_default();
 
-        if peer_port_count >= Self::MAX_PORTS_PER_IP {
-            let port = *inner
-                .peer_port_usage
-                .get(&peer_ip)
-                .unwrap()
-                .peek_min()
-                .unwrap()
-                .0;
-
-            warn!(
-                "Peer '{peer_ip}' reached max amount of ports. Reusing port '{}'",
-                port
-            );
-
-            Ok(Some(port))
-        } else {
-            Ok(None)
+        if peer_port_count < Self::MAX_PORTS_PER_IP {
+            return Ok(None);
         }
+
+        let port = *inner
+            .peer_port_usage
+            .get(&peer_ip)
+            .unwrap()
+            .peek_min()
+            .unwrap()
+            .0;
+
+        warn!(
+            "Peer '{peer_ip}' reached max amount of ports. Reusing port '{}'",
+            port
+        );
+
+        Ok(Some(port))
     }
 
     /// Record the current time as the last time this port was used.

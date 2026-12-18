@@ -18,7 +18,6 @@ use tracing::error;
 use tracing::trace;
 use tracing::{Level, debug, info, instrument, warn};
 
-use crate::ErrorKind;
 use crate::Result;
 use crate::bus::Event;
 use crate::bus::EventBus;
@@ -26,9 +25,9 @@ use crate::result::Error;
 use crate::types::PortForwardRule;
 use crate::types::Protocol;
 use crate::types::VirtualPort;
+use crate::virtual_device::VirtualDevice;
 use crate::virtual_interface::InterfacePollSleep;
 use crate::virtual_interface::get_addresses;
-use crate::virtual_net_stack::VirtualNetStack;
 
 const MAX_PACKET_BYTES: usize = 1024 * 64;
 
@@ -37,7 +36,7 @@ pub struct TcpVirtualInterface {
     origin_peer_ip: IpAddr,
     bus: EventBus,
     /// Virtual device which routes packets to clients from the stack.
-    device: VirtualNetStack,
+    device: VirtualDevice,
     /// Set of sockets servicing clients.
     sockets: SocketSet<'static>,
     /// Underlying virtual network interface.
@@ -55,7 +54,7 @@ impl TcpVirtualInterface {
         origin_peer_ip: IpAddr,
         port_forwards: &[PortForwardRule],
         bus: EventBus,
-        mut device: VirtualNetStack,
+        mut device: VirtualDevice,
     ) -> Self {
         debug!("Initialising TCP virtual interface.");
 
@@ -301,7 +300,7 @@ impl TcpVirtualInterface {
         let queue = self
             .packet_queues
             .get_mut(&virtual_port)
-            .ok_or(Error::new(ErrorKind::BadValue("Missing packet queue")))?;
+            .ok_or(Error::bad_value("Missing packet queue"))?;
 
         queue.push_back(packet);
         self.poll_sleep.set_immediate();

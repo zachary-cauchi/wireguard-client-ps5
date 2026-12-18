@@ -12,7 +12,7 @@ use crate::result::WrapWithMsg;
 use crate::types::Protocol;
 
 /// Defines a Virtual network device which routes IP packets.
-pub struct VirtualNetStack {
+pub struct VirtualDevice {
     /// Support protocol of the stack.
     protocol: Protocol,
     /// Max Transmission Unit in bytes.
@@ -23,7 +23,7 @@ pub struct VirtualNetStack {
     packet_queue: Arc<Mutex<VecDeque<Bytes>>>,
 }
 
-impl VirtualNetStack {
+impl VirtualDevice {
     pub fn new(protocol: Protocol, mtu: usize, bus: EventBus) -> Self {
         let packet_queue = Arc::new(Mutex::new(VecDeque::new()));
 
@@ -37,7 +37,7 @@ impl VirtualNetStack {
 
     /// Spawns a [VirtualNetStackFeeder] task bound to this device and token.
     pub fn spawn_feeder_task(&self, token: CancellationToken) {
-        let feeder = VirtualNetStackFeeder {
+        let feeder = VirtualDeviceFeeder {
             protocol: self.protocol,
             packet_queue: self.packet_queue.clone(),
             bus: self.bus.clone(),
@@ -53,13 +53,13 @@ impl VirtualNetStack {
 
 /// A subsystem task that handles receiving of Wireguard peer packets meant for local clients and queues them
 /// for the device to process.
-struct VirtualNetStackFeeder {
+struct VirtualDeviceFeeder {
     protocol: Protocol,
     packet_queue: Arc<Mutex<VecDeque<Bytes>>>,
     bus: EventBus,
 }
 
-impl VirtualNetStackFeeder {
+impl VirtualDeviceFeeder {
     #[instrument(name = "device_feeder", skip_all, fields(proto = %self.protocol))]
     async fn run_loop(&self) -> Result<()> {
         let mut receiver = self.bus.subscribe();
@@ -84,7 +84,7 @@ impl VirtualNetStackFeeder {
     }
 }
 
-impl smoltcp::phy::Device for VirtualNetStack {
+impl smoltcp::phy::Device for VirtualDevice {
     type RxToken<'a>
         = RxToken
     where
@@ -109,6 +109,7 @@ impl smoltcp::phy::Device for VirtualNetStack {
         let tx_token = TxToken {
             bus: self.bus.clone(),
         };
+
         let rx_token = RxToken {
             buffer: BytesMut::from(packet),
         };

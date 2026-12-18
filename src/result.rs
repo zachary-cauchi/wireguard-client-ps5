@@ -33,6 +33,14 @@ impl Error {
         }
     }
 
+    #[inline]
+    pub const fn bad_value(msg: &'static str) -> Self {
+        Self {
+            msg: Cow::Borrowed(""),
+            kind: ErrorKind::BadValue(msg),
+        }
+    }
+
     pub fn with_msg(self, msg: impl Into<Cow<'static, str>>) -> Self {
         Self {
             msg: msg.into(),

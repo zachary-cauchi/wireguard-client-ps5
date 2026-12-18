@@ -30,7 +30,7 @@ pub struct TcpClientsSubsystem {
 impl TcpClientsSubsystem {
     pub async fn new(bus: EventBus, port_forward_rule: PortForwardRule) -> Result<Self> {
         if port_forward_rule.protocol != Protocol::Tcp {
-            return Err(Error::new(ErrorKind::BadValue("Non-TCP rule supplied")));
+            return Err(Error::bad_value("Non-TCP rule supplied"));
         }
 
         let socket = TcpListener::bind(port_forward_rule.source_addr).await?;
@@ -211,11 +211,11 @@ impl TcpPortPoolInner {
 
     pub fn release(&mut self, port: VirtualPort) -> Result<()> {
         if !self.port_range.contains(&port.1) {
-            return Err(Error::new(ErrorKind::BadValue("port outside range")));
+            return Err(Error::bad_value("port outside range"));
         } else if port.0 != Protocol::Tcp {
-            return Err(Error::new(ErrorKind::BadValue("wrong protocol")));
+            return Err(Error::bad_value("wrong protocol"));
         } else if self.queue.contains(&port.1) {
-            return Err(Error::new(ErrorKind::BadValue("port already in pool")));
+            return Err(Error::bad_value("port already in pool"));
         }
 
         self.queue.push_back(port.1);
