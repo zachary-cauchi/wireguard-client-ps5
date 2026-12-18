@@ -4,15 +4,17 @@ use std::{
     io,
 };
 
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use boringtun::noise::errors::WireGuardError;
+use serde_json::json;
 use smoltcp::{
     socket::{tcp::ConnectError, udp},
     wire,
 };
-use tokio::{
-    sync::broadcast::error::{RecvError, SendError},
-    task::JoinError,
-};
+use tokio::{sync::broadcast::error::RecvError, task::JoinError};
 use tracing::subscriber::SetGlobalDefaultError;
 
 /// Root, program-wide error struct.
@@ -84,6 +86,9 @@ pub enum ErrorKind {
     UdpRoutingError(udp::SendError),
     /// Error binding to virtual stack UDP port.
     UdpBindError(udp::BindError),
+    Json(serde_json::Error),
+    Axum(axum::Error),
+    FromStr(Cow<'static, str>),
 }
 
 impl Display for ErrorKind {
@@ -109,6 +114,9 @@ impl Display for ErrorKind {
             LockPoisoned => write!(f, "Mutex was poisoned"),
             UdpRoutingError(e) => write!(f, "Error sending UDP packet. Error: {e}"),
             UdpBindError(e) => write!(f, "Error binding to virtual UDP socket. Error: {e}"),
+            Json(e) => write!(f, "JSON serialization/deserialization error ({e})"),
+            Axum(e) => write!(f, "Axum/web server error ({e})"),
+            FromStr(msg) => write!(f, "Str deserialization error ({msg})"),
         }
     }
 }
@@ -123,6 +131,8 @@ impl std::error::Error for Error {
             TaskJoining(e) => Some(e),
             UdpRoutingError(e) => Some(e),
             UdpBindError(e) => Some(e),
+            Json(e) => Some(e),
+            Axum(e) => Some(e),
             _ => None,
         }
     }
@@ -166,16 +176,12 @@ impl From<WireGuardError> for ErrorKind {
 
 impl From<RecvError> for ErrorKind {
     fn from(value: RecvError) -> Self {
-        match value {
-            RecvError::Closed => Self::BusClosed,
-            RecvError::Lagged(n) => Self::BusLagged(n),
-        }
-    }
-}
+        use RecvError::*;
 
-impl<T> From<SendError<T>> for ErrorKind {
-    fn from(_: SendError<T>) -> Self {
-        Self::BusClosed
+        match value {
+            Closed => Self::BusClosed,
+            Lagged(n) => Self::BusLagged(n),
+        }
     }
 }
 
@@ -209,12 +215,35 @@ impl From<udp::BindError> for ErrorKind {
     }
 }
 
+impl From<serde_json::Error> for ErrorKind {
+    fn from(value: serde_json::Error) -> Self {
+        Self::Json(value)
+    }
+}
+
+impl From<axum::Error> for ErrorKind {
+    fn from(value: axum::Error) -> Self {
+        Self::Axum(value)
+    }
+}
+
 impl<E> From<E> for Error
 where
     E: Into<ErrorKind>,
 {
     fn from(value: E) -> Self {
         Self::new(value.into())
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let body = json!({
+            "success": false,
+            "msg": &self.to_string()
+        });
+
+        (StatusCode::INTERNAL_SERVER_ERROR, body.to_string()).into_response()
     }
 }
 

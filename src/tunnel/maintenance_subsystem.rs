@@ -25,32 +25,31 @@ impl MaintenanceSubsystem {
     /// Returns on token cancellation.
     #[instrument(name = "maintenance", skip_all)]
     pub async fn run_loop(self, token: CancellationToken) -> Result<()> {
-        let mut buffer = [0u8; MAX_BUF_SIZE];
-
         info!("MAINTENANCE - Started.");
 
-        let mut interval = interval(Duration::from_millis(250));
+        let res = token.run_until_cancelled(self.main_entry()).await;
 
-        loop {
-            buffer.fill(0);
-
-            tokio::select! {
-                res = self.maintenance_entry(&mut buffer) => {
-                    match res {
-                        Ok(_) => { let _ = interval.tick().await; }
-                        Err(e) => warn!("Error from maintenance task. Error: {e}"),
-                    }
-                },
-                _ = token.cancelled() => {
-                    debug!("Cancellation caught. exiting.");
-
-                    break;
-                }
-            }
+        match res {
+            Some(res) => res?,
+            None => debug!("Cancellation caught. exiting."),
         }
 
         info!("MAINTENANCE - Stopped.");
         Ok(())
+    }
+
+    async fn main_entry(&self) -> Result<()> {
+        let mut buffer = [0u8; MAX_BUF_SIZE];
+        let mut interval = interval(Duration::from_millis(250));
+
+        loop {
+            if let Err(e) = self.maintenance_entry(&mut buffer).await {
+                warn!("Error from maintenance task. Error: {e}");
+                continue;
+            }
+
+            interval.tick().await;
+        }
     }
 
     async fn maintenance_entry(&self, mut buf: &mut [u8]) -> Result<()> {
@@ -69,10 +68,7 @@ impl MaintenanceSubsystem {
         match res {
             TunnResult::Done => {}
             TunnResult::WriteToNetwork(pkt) => {
-                debug!(
-                    "Writing {}-byte packet to network. Packet: {pkt:?}",
-                    pkt.len()
-                );
+                debug!("Writing {}-byte packet to network.", pkt.len());
 
                 self.tunnel.endpoint.send_full_slice(pkt).await?;
             }

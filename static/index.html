@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <title>Wireguard PS5 client - Admin page</title>
+    </head>
+    <body>
+        <h1>Admin page</h1>
+        <button type="button" commandfor="client-shutdown" command="show-modal">
+            Shut down client
+        </button>
+
+        <dialog id="client-shutdown">
+            <div class="dialog-wrapper">
+                <form id="client-shutdown-form">
+                    <fieldset>
+                        <legend>What action should be taken by the client?</legend>
+                        <div>
+                            <select name="action" id="shutdown-action-select">
+                                <option value="" selected>--Select power action--</option>
+                                <option value="shutdown">Shutdown</option>
+                                <option value="restart">Restart</option>
+                            </select>
+                        </div>
+                    </fieldset>
+                    <p class="warning" hidden>A valid action must be selected.</p>
+                    <button id="cancel-btn" type="reset" form="client-shutdown-form">Cancel</button>
+                    <button type="submit">Submit</button>
+                </form>
+            </div>
+        </dialog>
+        <script>
+          const dialog = document.querySelector("#client-shutdown");
+          const form = document.querySelector("#client-shutdown-form");
+          const dropdown = form.elements["action"];
+          const warningLabel = document.querySelector(".warning");
+          const cancelButton = document.querySelector("#cancel-btn");
+
+          function handle_power_response(response) {
+            console.debug(`Power API URL response: ${response.json()}`)
+          }
+
+          cancelButton.addEventListener("click", (e) => {
+            dialog.requestClose();
+          });
+
+          form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            if (!e.cancelable) return;
+
+            let action = dropdown.value;
+
+            if (action === "") {
+              warningLabel.hidden = false;
+              return;
+            }
+
+            let power_api_url = `/power/${action}`;
+
+            dialog.requestClose();
+            console.debug(`Sending power API request. URL: '${power_api_url}'`);
+
+            fetch(power_api_url)
+              .catch((err) => console.error(`Error sending power action. Error: ${err}`))
+              .then((response) => handle_power_response(response))
+              ;
+          })
+
+          dialog.addEventListener("cancel", (e) => {
+            if (!e.cancelable) return;
+            warningLabel.hidden = true;
+          });
+
+        </script>
+    </body>
+</html>

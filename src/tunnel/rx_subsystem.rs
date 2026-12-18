@@ -8,9 +8,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Level, debug, enabled, info, instrument, trace, warn};
 
 use crate::bus::{Event, EventBus};
-use crate::config::Protocol;
 use crate::result::Error;
 use crate::tunnel::{MAX_BUF_SIZE, Tunnel};
+use crate::types::Protocol;
 use crate::{ErrorKind, Result};
 
 /// Subsystem for handling incoming packets from a Wireguard tunnel.
@@ -26,32 +26,13 @@ impl RxSubsystem {
 
     #[instrument(name = "rx", skip_all)]
     pub async fn run_loop(self, token: CancellationToken) -> Result<()> {
-        let mut rx_buf = [0u8; MAX_BUF_SIZE];
-        let mut tx_buf = [0u8; MAX_BUF_SIZE];
-
         info!("RX - Started.");
 
-        loop {
-            tokio::select! {
-                res = self.tunnel.endpoint.recv(&mut rx_buf) => {
-                    let datagram = match res {
-                        Ok(datagram) => datagram,
-                        Err(e) => {
-                            warn!("Error waiting for incoming datagrams. Error: {e}");
-                            continue;
-                        }
-                    };
+        let res = token.run_until_cancelled(self.main_entry()).await;
 
-                    if let Err(e) = self.rx_entry(datagram, &mut tx_buf).await {
-                        warn!("Error processing datagram. Error: {e}");
-                    }
-                },
-                _ = token.cancelled() => {
-                    debug!("Cancellation caught. exiting.");
-
-                    break;
-                }
-            }
+        match res {
+            Some(res) => res?,
+            None => debug!("Cancellation caught. exiting."),
         }
 
         info!("RX - Stopped.");
@@ -59,12 +40,30 @@ impl RxSubsystem {
         Ok(())
     }
 
+    async fn main_entry(&self) -> Result<()> {
+        let mut rx_buf = [0u8; MAX_BUF_SIZE];
+        let mut tx_buf = [0u8; MAX_BUF_SIZE];
+
+        loop {
+            let res = self.tunnel.endpoint.recv(&mut rx_buf).await;
+
+            let datagram = match res {
+                Ok(datagram) => datagram,
+                Err(e) => {
+                    warn!("Error waiting for incoming datagrams. Error: {e}");
+                    continue;
+                }
+            };
+
+            if let Err(e) = self.rx_entry(datagram, &mut tx_buf).await {
+                warn!("Error processing datagram. Error: {e}");
+            }
+        }
+    }
+
     /// Processes a new incoming datagram.
     async fn rx_entry(&self, datagram: &[u8], tx_buf: &mut [u8]) -> Result<()> {
-        trace!(
-            "Received {}-byte packet. Processing. Packet: {datagram:?}",
-            datagram.len()
-        );
+        trace!("Received {}-byte packet. Processing.", datagram.len());
 
         let tunn_result = self
             .tunnel
@@ -101,10 +100,10 @@ impl RxSubsystem {
                 }
             }
             TunnResult::WriteToTunnelV4(packet, dst) => {
-                self.send_packet(packet, IpAddr::V4(dst))?;
+                self.send_packet(packet, IpAddr::V4(dst)).await?;
             }
             TunnResult::WriteToTunnelV6(packet, dst) => {
-                self.send_packet(packet, IpAddr::V6(dst))?;
+                self.send_packet(packet, IpAddr::V6(dst)).await?;
             }
             TunnResult::Err(e) => return Err(e.into()),
         }
@@ -114,7 +113,7 @@ impl RxSubsystem {
 
     /// Send a received datagram onto the event bus.
     #[instrument(skip_all, fields(src_addr = %src_addr), err(level = Level::WARN))]
-    fn send_packet(&self, pkt: &mut [u8], src_addr: IpAddr) -> Result<()> {
+    async fn send_packet(&self, pkt: &mut [u8], src_addr: IpAddr) -> Result<()> {
         let protocol = self
             .determine_transport_protocol(pkt)
             .ok_or(Error::new(ErrorKind::PacketParsing).with_msg("Packet filtered"))?;
@@ -124,7 +123,8 @@ impl RxSubsystem {
         let raw_packet = Bytes::copy_from_slice(pkt);
 
         self.bus
-            .send(Event::PacketFromWG(src_addr, protocol, raw_packet))
+            .send(Event::PacketFromWG(src_addr, protocol, raw_packet))?;
+        Ok(())
     }
 
     /// Get the transport protocol of the inbound packet, checking that the packet

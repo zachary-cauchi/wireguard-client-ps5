@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <title>Event bus viewer</title>
+    </head>
+    <body>
+        <h1>Event bus viewer</h1>
+        <div id="bus_log">
+            <p><em>Connecting...</em></p>
+        </div>
+        <script type="text/javascript">
+        const bus_log = document.getElementById('bus_log');
+        const text = document.getElementById('text');
+
+        const uri = 'ws://' + location.host + '/bus-ws';
+        const ws = new WebSocket(uri);
+
+        console.log(`Connecting to '${uri}'.`);
+
+        function message(data) {
+            const line = document.createElement('p');
+            line.innerText = data;
+            bus_log.appendChild(line);
+        }
+
+        ws.onopen = function() {
+            bus_log.innerHTML = '<p><em>Connected!</em></p>';
+        };
+
+        ws.onmessage = function(msg) {
+            console.log("Received msg.");
+            message(msg.data);
+        };
+
+        ws.onclose = function() {
+            bus_log.getElementsByTagName('em')[0].innerText = 'Disconnected!';
+        };
+        </script>
+    </body>
+</html>

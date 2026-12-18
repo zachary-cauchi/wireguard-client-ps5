@@ -20,32 +20,32 @@ impl TxSubsystem {
 
     #[instrument(name = "tx", skip_all)]
     pub async fn run_loop(self, token: CancellationToken) -> Result<()> {
-        let mut tx_buf = [0u8; MAX_BUF_SIZE];
-
         info!("TX - Started.");
 
-        let mut receiver = self.bus.subscribe();
+        let res = token.run_until_cancelled(self.main_entry()).await;
 
-        loop {
-            tx_buf.fill(0);
-
-            tokio::select! {
-                event = receiver.recv_or_panic() => {
-                    if let Err(e) = self.process_event(event, &mut tx_buf).await {
-                        warn!("Error occurred processing event. Error: {e}");
-                    }
-                },
-                _ = token.cancelled() => {
-                    debug!("Cancellation caught. exiting.");
-
-                    break;
-                }
-            }
+        match res {
+            Some(res) => res?,
+            None => debug!("Cancellation caught. exiting."),
         }
 
         info!("TX - Stopped.");
 
         Ok(())
+    }
+
+    async fn main_entry(&self) -> Result<()> {
+        let mut tx_buf = [0u8; MAX_BUF_SIZE];
+
+        let mut receiver = self.bus.subscribe();
+
+        loop {
+            let event = receiver.recv_or_panic().await;
+
+            if let Err(e) = self.process_event(event, &mut tx_buf).await {
+                warn!("Error occurred processing event. Error: {e}");
+            }
+        }
     }
 
     #[instrument(name = "send_pkt", skip_all)]

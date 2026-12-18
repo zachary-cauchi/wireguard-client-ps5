@@ -4,8 +4,10 @@ pub mod config;
 pub mod logging;
 pub mod result;
 pub mod tunnel;
+pub mod types;
 pub mod virtual_interface;
 pub mod virtual_net_stack;
+pub mod webserver;
 
 use std::sync::Arc;
 
@@ -18,13 +20,15 @@ use tracing::{error, info};
 pub use crate::result::{ErrorKind, Result};
 use crate::{
     bus::EventBus,
-    client_acceptor::{tcp::TcpClientsSubsystem, udp::UdpClientsSubystem},
-    config::{Config, PortForwardRule, Protocol, get_config},
-    logging::{Ps5LoggingBuilder, klog_log},
+    client_acceptor::{tcp::TcpClientsSubsystem, udp::UdpClientsSubystemsBuilder},
+    config::{Config, get_config},
+    logging::Ps5LoggingBuilder,
     result::WrapWithMsg,
     tunnel::Tunnel,
+    types::{PortForwardRule, Protocol},
     virtual_interface::{tcp::TcpVirtualInterface, udp::UdpVirtualInterface},
     virtual_net_stack::VirtualNetStack,
+    webserver::WebserverSubsystem,
 };
 
 #[tokio::main]
@@ -32,7 +36,7 @@ async fn main() {
     let config = match get_config() {
         Ok(c) => Arc::new(c),
         Err(e) => {
-            klog_log(format_args!("Config parse failed. Error: {e}"));
+            klog_log!("Config parse failed. Error: {e}");
 
             Toast::new("Config parse failed.")
                 .sub("Check config and rerun.")
@@ -79,8 +83,8 @@ async fn main_loop(config: Arc<Config>) -> Result<()> {
 
     info!("Tunnel initialised.");
 
-    let tcp_virtual_device = VirtualNetStack::new(Protocol::Tcp, 1500, bus.clone());
-    let udp_virtual_device = VirtualNetStack::new(Protocol::Udp, 1500, bus.clone());
+    let tcp_virtual_device = VirtualNetStack::new(Protocol::Tcp, config.general.mtu, bus.clone());
+    let udp_virtual_device = VirtualNetStack::new(Protocol::Udp, config.general.mtu, bus.clone());
 
     let tcp_virtual_interface = TcpVirtualInterface::new(
         config.interface.address.ip_addr,
@@ -140,6 +144,13 @@ async fn spawn_tasks(
     let mut tasks = JoinSet::new();
 
     {
+        let bus = bus.clone();
+        let token = token.clone();
+        let subsystem = WebserverSubsystem::new(bus, token);
+        tasks.spawn(async move { subsystem.run_subsystem().await });
+    }
+
+    {
         let tunnel = tunnel.clone();
         let token = token.clone();
         tasks.spawn(async move { tunnel.maintenance_subsystem().run_loop(token).await });
@@ -174,17 +185,24 @@ async fn spawn_tasks(
 
     for port_forward_rule in port_forward_rules {
         let bus = bus.clone();
-        let token = token.clone();
 
         match port_forward_rule.protocol {
             Protocol::Tcp => {
+                let token = token.clone();
                 let subsystem =
                     TcpClientsSubsystem::new(bus.clone(), port_forward_rule.clone()).await?;
                 tasks.spawn(async move { subsystem.run_loop(token).await });
             }
             Protocol::Udp => {
-                let subsystem = UdpClientsSubystem::new(bus, port_forward_rule.clone()).await?;
-                tasks.spawn(async move { subsystem.run_loop(token).await });
+                let (tx, rx) = UdpClientsSubystemsBuilder::new(bus, port_forward_rule.clone())
+                    .await?
+                    .build_subsystems();
+
+                let token_tx = token.clone();
+                let token_rx = token.clone();
+
+                tasks.spawn(async move { tx.run_loop(token_tx).await });
+                tasks.spawn(async move { rx.run_loop(token_rx).await });
             }
         }
     }

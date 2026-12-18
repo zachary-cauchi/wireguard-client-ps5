@@ -22,10 +22,10 @@ use crate::ErrorKind;
 use crate::Result;
 use crate::bus::Event;
 use crate::bus::EventBus;
-use crate::config::PortForwardRule;
-use crate::config::Protocol;
-use crate::config::VirtualPort;
 use crate::result::Error;
+use crate::types::PortForwardRule;
+use crate::types::Protocol;
+use crate::types::VirtualPort;
 use crate::virtual_interface::InterfacePollSleep;
 use crate::virtual_interface::get_addresses;
 use crate::virtual_net_stack::VirtualNetStack;
@@ -100,8 +100,6 @@ impl TcpVirtualInterface {
         self.device.spawn_feeder_task(token.clone());
 
         loop {
-            let poll_sleep = self.poll_sleep;
-
             // The `biased` ensures we always poll the receiver first.
             // Since the `poll_sleep` can always return, it takes away from the fairness
             // of the receiver.
@@ -112,8 +110,8 @@ impl TcpVirtualInterface {
                         warn!("Failed to process event. Error: {e}");
                     }
                 },
-                _ = poll_sleep.sleep() => {
-                    if let Err(e) = self.process_pending_stack_packets().await {
+                _ = self.poll_sleep.sleep() => {
+                    if let Err(e) = self.process_pending_stack_packets() {
                         warn!("Failed to process virtual interface packets. Error: {e}");
                     }
                 },
@@ -137,10 +135,10 @@ impl TcpVirtualInterface {
     /// * For each virtual port and handle, try send and receive packets if the socket can send/receive.
     /// * Calculate the next advised poll deadline.
     #[instrument(skip_all, err(level = Level::WARN))]
-    async fn process_pending_stack_packets(&mut self) -> Result<()> {
+    fn process_pending_stack_packets(&mut self) -> Result<()> {
         let processing_start = Instant::now();
 
-        self.remove_disconnected_clients();
+        self.remove_disconnected_clients()?;
 
         let poll_result =
             self.interface
@@ -156,10 +154,7 @@ impl TcpVirtualInterface {
 
         // Once processing is done, calculate the next due sleep interval.
         let advisory_duration = self.interface.poll_delay(processing_start, &self.sockets);
-        self.poll_sleep = InterfacePollSleep::from_advisory_duration(
-            advisory_duration,
-            self.virtual_port_handle_map.len(),
-        );
+        self.poll_sleep = InterfacePollSleep::from_advisory_duration(advisory_duration);
 
         Ok(())
     }
@@ -172,7 +167,6 @@ impl TcpVirtualInterface {
             let client_socket = self.sockets.get_mut::<tcp::Socket>(*handle);
 
             if !client_socket.can_send() {
-                trace!("Socket not yet ready to transmit.");
                 continue;
             }
 
@@ -240,19 +234,31 @@ impl TcpVirtualInterface {
         }
     }
 
-    fn remove_disconnected_clients(&mut self) {
-        self.virtual_port_handle_map.retain(|virtual_port, handle| {
-            let client_socket = self.sockets.get_mut::<tcp::Socket>(*handle);
-            if client_socket.state() != State::Closed {
-                return true;
-            }
+    fn remove_disconnected_clients(&mut self) -> Result<()> {
+        loop {
+            let port_to_remove = 'pop_virtual_port: {
+                for (virtual_port, handle) in &self.virtual_port_handle_map {
+                    let client_socket = self.sockets.get_mut::<tcp::Socket>(*handle);
+                    if client_socket.state() != State::Closed {
+                        continue;
+                    }
 
-            let _ = self.bus.send(Event::ClientDisconnected(*virtual_port));
-            let _ = self.packet_queues.remove(virtual_port);
-            self.sockets.remove(*handle);
+                    let _ = self.packet_queues.remove(virtual_port);
+                    self.sockets.remove(*handle);
 
-            false
-        });
+                    break 'pop_virtual_port Some(*virtual_port);
+                }
+                None
+            };
+
+            let Some(virtual_port) = port_to_remove else {
+                return Ok(());
+            };
+
+            self.virtual_port_handle_map.remove(&virtual_port);
+
+            self.bus.send(Event::ClientDisconnected(virtual_port))?
+        }
     }
 
     async fn process_event(&mut self, event: Event) -> Result<()> {
@@ -290,7 +296,7 @@ impl TcpVirtualInterface {
         virtual_port: VirtualPort,
         packet: Bytes,
     ) -> Result<()> {
-        trace!("Received outbound packet. Packet: {packet:?}");
+        trace!("Received outbound {}-byte packet.", packet.len());
 
         let queue = self
             .packet_queues
@@ -330,6 +336,7 @@ impl TcpVirtualInterface {
             "Connecting client via {}->{}:{}",
             port_forward.dest_addr, local_endpoint.0, local_endpoint.1
         );
+
         client_socket.connect(context, port_forward.dest_addr, local_endpoint)?;
 
         trace!("Client socket configured.");

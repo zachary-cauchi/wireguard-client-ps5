@@ -19,7 +19,7 @@ use crate::{
         Event::{self},
         EventBus,
     },
-    config::{PortForwardRule, Protocol, VirtualPort},
+    types::{PortForwardRule, Protocol, VirtualPort},
     virtual_interface::{InterfacePollSleep, get_addresses},
     virtual_net_stack::VirtualNetStack,
 };
@@ -147,10 +147,7 @@ impl UdpVirtualInterface {
         let advisory_duration = self
             .interface
             .poll_delay(processing_start, &mut self.sockets);
-        self.poll_sleep = InterfacePollSleep::from_advisory_duration(
-            advisory_duration,
-            self.virtual_port_handle_map.len(),
-        );
+        self.poll_sleep = InterfacePollSleep::from_advisory_duration(advisory_duration);
 
         Ok(())
     }
@@ -160,7 +157,6 @@ impl UdpVirtualInterface {
             let client_socket = self.sockets.get_mut::<udp::Socket>(*handle);
 
             if !client_socket.can_send() {
-                trace!("Socket not yet ready to send.");
                 continue;
             }
 
@@ -191,7 +187,6 @@ impl UdpVirtualInterface {
             let client_socket = self.sockets.get_mut::<udp::Socket>(*handle);
 
             if !client_socket.can_recv() {
-                trace!("Socket not yet ready to receive.");
                 continue;
             }
 
