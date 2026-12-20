@@ -14,7 +14,7 @@ use tracing::{Level, debug, info, instrument, trace, warn};
 use crate::bus::{Event, EventBus};
 use crate::client_acceptor::tcp::{rx::TcpClientRx, tx::TcpClientTx};
 use crate::result::{Error, WrapWithMsg};
-use crate::types::{PortForwardRule, Protocol, VirtualPort};
+use crate::types::{PortForwardRule, Protocol, VirtualTcpPort};
 use crate::{ErrorKind, Result};
 
 /// Handles spawning of TCP streams from incoming connections and outbound events.
@@ -103,7 +103,7 @@ impl TcpClientsSubsystem {
         let (read_half, write_half) = stream.into_split();
         let child_token = token.child_token();
 
-        let connected_event = Event::ClientConnected(
+        let connected_event = Event::TcpClientConnected(
             self.port_forward_rule.clone(),
             assigned_virtual_port.virtual_port(),
         );
@@ -138,11 +138,11 @@ impl TcpClientsSubsystem {
 #[derive(Clone)]
 pub struct TcpVirtualPortGuard {
     parent_pool: TcpPortPool,
-    virtual_port: VirtualPort,
+    virtual_port: VirtualTcpPort,
 }
 
 impl TcpVirtualPortGuard {
-    fn virtual_port(&self) -> VirtualPort {
+    fn virtual_port(&self) -> VirtualTcpPort {
         self.virtual_port
     }
 }
@@ -184,7 +184,8 @@ impl TcpPortPool {
         })
     }
 
-    fn release(&self, port: VirtualPort) -> Result<()> {
+    fn release(&self, port: VirtualTcpPort) -> Result<()> {
+        debug!("Releasing port '{port}'.");
         self.inner.write()?.release(port)
     }
 }
@@ -202,23 +203,21 @@ impl TcpPortPoolInner {
         }
     }
 
-    pub fn next(&mut self) -> Result<VirtualPort> {
+    pub fn next(&mut self) -> Result<VirtualTcpPort> {
         self.queue
             .pop_front()
-            .map(|p| VirtualPort(Protocol::Tcp, p))
+            .map(VirtualTcpPort::new)
             .ok_or(Error::new(ErrorKind::PortPoolExhausted))
     }
 
-    pub fn release(&mut self, port: VirtualPort) -> Result<()> {
-        if !self.port_range.contains(&port.1) {
+    pub fn release(&mut self, port: VirtualTcpPort) -> Result<()> {
+        if !self.port_range.contains(&port.port) {
             return Err(Error::bad_value("port outside range"));
-        } else if port.0 != Protocol::Tcp {
-            return Err(Error::bad_value("wrong protocol"));
-        } else if self.queue.contains(&port.1) {
+        } else if self.queue.contains(&port.port) {
             return Err(Error::bad_value("port already in pool"));
         }
 
-        self.queue.push_back(port.1);
+        self.queue.push_back(port.port);
 
         trace!("Virtual port '{port}' released.");
 

@@ -47,7 +47,7 @@ impl TcpClientTx {
         let virtual_port = self.virtual_port.virtual_port();
 
         match event {
-            Event::LocalInboundPacket(vp, packet) if vp == virtual_port => {
+            Event::LocalInboundTcpPacket(vp, packet) if vp == virtual_port => {
                 trace!("Sending packet to client.");
 
                 self.stream
@@ -55,7 +55,7 @@ impl TcpClientTx {
                     .await
                     .context("Writing the packet to the peer stream")?;
             }
-            Event::ClientDisconnected(vp) if vp == virtual_port => {
+            Event::TcpClientDisconnected(vp) if vp == virtual_port => {
                 debug!("Client disconnected from virtual interface. Closing TCP connection.");
                 self.token.cancel();
             }

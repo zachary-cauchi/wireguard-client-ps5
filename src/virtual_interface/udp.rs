@@ -19,7 +19,7 @@ use crate::{
         Event::{self},
         EventBus,
     },
-    types::{PortForwardRule, Protocol, VirtualPort},
+    types::{PortForwardRule, Protocol, VirtualUdpPort},
     virtual_device::VirtualDevice,
     virtual_interface::{InterfacePollSleep, get_addresses},
 };
@@ -33,8 +33,8 @@ pub struct UdpVirtualInterface {
     device: VirtualDevice,
     sockets: SocketSet<'static>,
     interface: Interface,
-    virtual_port_handle_map: HashMap<VirtualPort, SocketHandle>,
-    packet_queues: HashMap<VirtualPort, VecDeque<(PortForwardRule, Bytes)>>,
+    virtual_port_handle_map: HashMap<VirtualUdpPort, SocketHandle>,
+    packet_queues: HashMap<VirtualUdpPort, VecDeque<(PortForwardRule, Bytes)>>,
     poll_sleep: InterfacePollSleep,
 }
 
@@ -198,7 +198,7 @@ impl UdpVirtualInterface {
                 }
             };
 
-            if let Err(e) = self.bus.send(Event::LocalInboundPacket(
+            if let Err(e) = self.bus.send(Event::LocalInboundUdpPacket(
                 *virtual_port,
                 Bytes::copy_from_slice(packet),
             )) {
@@ -210,7 +210,7 @@ impl UdpVirtualInterface {
     /// Queue events to be handled by the virtual interface.
     async fn process_event(&mut self, event: Event) -> Result<()> {
         match event {
-            Event::LocalOutboundPacket(forward_rule, virtual_port, datagram) => {
+            Event::LocalOutboundUdpPacket(forward_rule, virtual_port, datagram) => {
                 if let Some(packet_queue) = self.packet_queues.get_mut(&virtual_port) {
                     packet_queue.push_back((forward_rule, datagram));
                 } else {
@@ -241,10 +241,13 @@ impl UdpVirtualInterface {
         Ok(socket)
     }
 
-    fn create_client_socket(&mut self, virtual_port: VirtualPort) -> Result<udp::Socket<'static>> {
+    fn create_client_socket(
+        &mut self,
+        virtual_port: VirtualUdpPort,
+    ) -> Result<udp::Socket<'static>> {
         let mut socket = Self::create_socket(META_BUFFER_SIZE, DATA_BUFFER_SIZE);
 
-        socket.bind((IpAddress::from(self.origin_peer_ip), virtual_port.1))?;
+        socket.bind((IpAddress::from(self.origin_peer_ip), virtual_port.port))?;
 
         Ok(socket)
     }

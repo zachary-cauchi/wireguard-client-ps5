@@ -17,7 +17,7 @@ use crate::{
     Result,
     bus::{Event, EventBus},
     result::WrapWithMsg,
-    types::{PortForwardRule, Protocol, VirtualPort},
+    types::{PortForwardRule, Protocol, VirtualTcpPort, VirtualUdpPort},
     webserver::pages::BUS_VIEWER_HTML,
 };
 
@@ -98,10 +98,12 @@ struct WebsocketMsg {
 
 #[derive(Debug, Serialize)]
 enum ParsedEvent {
-    ClientConnected(PortForwardRule, VirtualPort),
-    ClientDisconnected(VirtualPort),
-    LocalOutboundPacket(PortForwardRule, VirtualPort, usize),
-    LocalInboundPacket(VirtualPort, usize),
+    TcpClientConnected(PortForwardRule, VirtualTcpPort),
+    TcpClientDisconnected(VirtualTcpPort),
+    LocalOutboundTcpPacket(VirtualTcpPort, usize),
+    LocalOutboundUdpPacket(PortForwardRule, VirtualUdpPort, usize),
+    LocalInboundTcpPacket(VirtualTcpPort, usize),
+    LocalInboundUdpPacket(VirtualUdpPort, usize),
     PacketFromWG(IpAddr, Protocol, usize),
     PacketToWG(usize),
     DeviceReceivedNewPacket(Protocol),
@@ -112,10 +114,14 @@ impl From<Event> for ParsedEvent {
         use Event::*;
 
         match value {
-            ClientConnected(pfr, vp) => Self::ClientConnected(pfr, vp),
-            ClientDisconnected(vp) => Self::ClientDisconnected(vp),
-            LocalOutboundPacket(pfr, vp, pkt) => Self::LocalOutboundPacket(pfr, vp, pkt.len()),
-            LocalInboundPacket(vp, pkt) => Self::LocalInboundPacket(vp, pkt.len()),
+            TcpClientConnected(pfr, vp) => Self::TcpClientConnected(pfr, vp),
+            TcpClientDisconnected(vp) => Self::TcpClientDisconnected(vp),
+            LocalOutboundTcpPacket(vp, pkt) => Self::LocalOutboundTcpPacket(vp, pkt.len()),
+            LocalOutboundUdpPacket(pfr, vp, pkt) => {
+                Self::LocalOutboundUdpPacket(pfr, vp, pkt.len())
+            }
+            LocalInboundTcpPacket(vp, pkt) => Self::LocalInboundTcpPacket(vp, pkt.len()),
+            LocalInboundUdpPacket(vp, pkt) => Self::LocalInboundUdpPacket(vp, pkt.len()),
             PacketFromWG(ipaddr, proto, pkt) => Self::PacketFromWG(ipaddr, proto, pkt.len()),
             PacketToWG(pkt) => Self::PacketToWG(pkt.len()),
             DeviceReceivedNewPacket(proto) => Self::DeviceReceivedNewPacket(proto),

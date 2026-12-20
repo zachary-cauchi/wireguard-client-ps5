@@ -3,11 +3,7 @@ use std::collections::VecDeque;
 use std::net::IpAddr;
 
 use bytes::Bytes;
-use smoltcp::iface::Config;
-use smoltcp::iface::Interface;
-use smoltcp::iface::PollResult;
-use smoltcp::iface::SocketHandle;
-use smoltcp::iface::SocketSet;
+use smoltcp::iface::{Config, Interface, PollResult, SocketHandle, SocketSet};
 use smoltcp::socket::tcp;
 use smoltcp::socket::tcp::SocketBuffer;
 use smoltcp::socket::tcp::State;
@@ -24,7 +20,7 @@ use crate::bus::EventBus;
 use crate::result::Error;
 use crate::types::PortForwardRule;
 use crate::types::Protocol;
-use crate::types::VirtualPort;
+use crate::types::VirtualTcpPort;
 use crate::virtual_device::VirtualDevice;
 use crate::virtual_interface::InterfacePollSleep;
 use crate::virtual_interface::get_addresses;
@@ -42,9 +38,9 @@ pub struct TcpVirtualInterface {
     /// Underlying virtual network interface.
     interface: Interface,
     /// Mapping of virtual ports to their respective client sockets.
-    virtual_port_handle_map: HashMap<VirtualPort, SocketHandle>,
+    virtual_port_handle_map: HashMap<VirtualTcpPort, SocketHandle>,
     /// Queues of pending packets to their respective ports.
-    packet_queues: HashMap<VirtualPort, VecDeque<Bytes>>,
+    packet_queues: HashMap<VirtualTcpPort, VecDeque<Bytes>>,
     poll_sleep: InterfacePollSleep,
 }
 
@@ -225,7 +221,7 @@ impl TcpVirtualInterface {
             if !data.is_empty() {
                 if let Err(e) = self
                     .bus
-                    .send(Event::LocalInboundPacket(*virtual_port, data))
+                    .send(Event::LocalInboundTcpPacket(*virtual_port, data))
                 {
                     error!("Failed to send LocalInboundPacket event. Error: {e}");
                 }
@@ -256,24 +252,24 @@ impl TcpVirtualInterface {
 
             self.virtual_port_handle_map.remove(&virtual_port);
 
-            self.bus.send(Event::ClientDisconnected(virtual_port))?
+            self.bus.send(Event::TcpClientDisconnected(virtual_port))?
         }
     }
 
     async fn process_event(&mut self, event: Event) -> Result<()> {
         use Event::*;
         match event {
-            ClientConnected(port_forward, virtual_port) => {
+            TcpClientConnected(port_forward, virtual_port) => {
                 self.process_connected_client(port_forward, virtual_port)
                     .await
             }
-            LocalOutboundPacket(_, virtual_port, packet)
+            LocalOutboundTcpPacket(virtual_port, packet)
                 if self.virtual_port_handle_map.contains_key(&virtual_port) =>
             {
                 self.process_local_outbound_packet(virtual_port, packet)
                     .await
             }
-            ClientDisconnected(virtual_port) => {
+            TcpClientDisconnected(virtual_port) => {
                 self.process_disconnected_client(virtual_port).await
             }
             DeviceReceivedNewPacket(Protocol::Tcp) => self.process_device_received_new_packet(),
@@ -292,7 +288,7 @@ impl TcpVirtualInterface {
     #[instrument("outbound_packet", skip(self, packet), err(level = Level::ERROR))]
     async fn process_local_outbound_packet(
         &mut self,
-        virtual_port: VirtualPort,
+        virtual_port: VirtualTcpPort,
         packet: Bytes,
     ) -> Result<()> {
         trace!("Received outbound {}-byte packet.", packet.len());
@@ -314,7 +310,7 @@ impl TcpVirtualInterface {
     async fn process_connected_client(
         &mut self,
         port_forward: PortForwardRule,
-        virtual_port: VirtualPort,
+        virtual_port: VirtualTcpPort,
     ) -> Result<()> {
         debug!("Processing connected client event. Applicable rule: {port_forward}");
 
@@ -329,7 +325,7 @@ impl TcpVirtualInterface {
         let client_socket = self.sockets.get_mut::<tcp::Socket>(handle);
         let context = self.interface.context();
 
-        let local_endpoint = (self.origin_peer_ip, virtual_port.1);
+        let local_endpoint = (self.origin_peer_ip, virtual_port.port);
 
         trace!(
             "Connecting client via {}->{}:{}",
@@ -348,7 +344,7 @@ impl TcpVirtualInterface {
     /// Find a client socket by the given socket and close it on the virtual interface.
     /// This also queues the socket to be removed and the virtual port freed.
     #[instrument(skip(self), err(level = Level::ERROR))]
-    async fn process_disconnected_client(&mut self, virtual_port: VirtualPort) -> Result<()> {
+    async fn process_disconnected_client(&mut self, virtual_port: VirtualTcpPort) -> Result<()> {
         let Some(handle) = self.virtual_port_handle_map.get(&virtual_port) else {
             // Socket must already have been disconnected.
             return Ok(());

@@ -8,7 +8,6 @@ use crate::{
     Result,
     bus::{BusReceiver, Event},
     client_acceptor::udp::UdpPortPool,
-    types::{Protocol, VirtualPort},
 };
 
 pub struct UdpTxSubsystem {
@@ -45,13 +44,11 @@ impl UdpTxSubsystem {
     #[instrument(skip_all, err(level = Level::ERROR))]
     async fn process_event(&mut self, event: Event) -> Result<()> {
         let (port, datagram) = match event {
-            Event::LocalInboundPacket(VirtualPort(Protocol::Udp, port), datagram) => {
-                (port, datagram)
-            }
+            Event::LocalInboundUdpPacket(port, datagram) => (port, datagram),
             _ => return Ok(()),
         };
 
-        let Some(peer) = self.port_pool.get_peer_address(port)? else {
+        let Some(peer) = self.port_pool.get_peer_address(port.port)? else {
             return Ok(());
         };
 

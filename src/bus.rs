@@ -7,7 +7,7 @@ use tracing::{instrument, warn};
 use crate::{
     ErrorKind, Result,
     result::Error,
-    types::{PortForwardRule, Protocol, VirtualPort},
+    types::{PortForwardRule, Protocol, VirtualTcpPort, VirtualUdpPort},
 };
 
 /// A broadcast-based event bus for relaying network packets or events.
@@ -72,13 +72,17 @@ impl BusReceiver {
 #[derive(Debug, Clone)]
 pub enum Event {
     /// A local client connected.
-    ClientConnected(PortForwardRule, VirtualPort),
+    TcpClientConnected(PortForwardRule, VirtualTcpPort),
     /// A local client disconnected.
-    ClientDisconnected(VirtualPort),
-    /// A packet from a local client was received and needs to be routed through the virtual stack.
-    LocalOutboundPacket(PortForwardRule, VirtualPort, Bytes),
-    /// A packet from the virtual stack was received and needs to be routed to its respective local client.
-    LocalInboundPacket(VirtualPort, Bytes),
+    TcpClientDisconnected(VirtualTcpPort),
+    /// A TCP packet from a local client was received and needs to be routed through the virtual stack.
+    LocalOutboundTcpPacket(VirtualTcpPort, Bytes),
+    /// A UDP packet from a local client was received and needs to be routed through the virtual stack.
+    LocalOutboundUdpPacket(PortForwardRule, VirtualUdpPort, Bytes),
+    /// A TCP packet from the virtual stack was received and needs to be routed to its respective local client.
+    LocalInboundTcpPacket(VirtualTcpPort, Bytes),
+    /// A UDP packet from the virtual stack was received and needs to be routed to its respective local client.
+    LocalInboundUdpPacket(VirtualUdpPort, Bytes),
     /// Packet received from the Wireguard peer.
     PacketFromWG(IpAddr, Protocol, Bytes),
     /// Packet going out to the Wireguard peer.

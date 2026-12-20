@@ -66,8 +66,7 @@ impl TcpClientRx {
 
         let raw_packet = Bytes::copy_from_slice(packet);
 
-        self.bus.send(Event::LocalOutboundPacket(
-            self.port_forward_rule.clone(),
+        self.bus.send(Event::LocalOutboundTcpPacket(
             self.virtual_port.virtual_port(),
             raw_packet,
         ))

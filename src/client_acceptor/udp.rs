@@ -18,7 +18,7 @@ use crate::{
     bus::EventBus,
     client_acceptor::udp::{rx::UdpRxSubsystem, tx::UdpTxSubsystem},
     result::{Error, WrapWithMsg},
-    types::{PortForwardRule, Protocol, VirtualPort},
+    types::{PortForwardRule, Protocol, VirtualUdpPort},
 };
 
 pub struct UdpClientsSubystemsBuilder {
@@ -98,7 +98,7 @@ impl UdpPortPool {
     /// * A port which hasn't been used for a long enough while.
     ///
     /// If a new/re-used port is assigned, it's assignment is recorded.
-    pub fn next(&self, peer: &SocketAddr) -> Result<VirtualPort> {
+    pub fn next(&self, peer: &SocketAddr) -> Result<VirtualUdpPort> {
         let port_reuse_opt = self.check_if_port_reusable(peer)?;
 
         let mut inner = self.inner.write().context("Locking port pool for write")?;
@@ -126,7 +126,7 @@ impl UdpPortPool {
         inner.peer_to_port_map.insert(*peer, port);
         inner.port_to_peer_map.insert(port, *peer);
 
-        Ok(VirtualPort(Protocol::Udp, port))
+        Ok(VirtualUdpPort::new(port))
     }
 
     /// Get the port currently assigned to the peer.
@@ -170,16 +170,18 @@ impl UdpPortPool {
     }
 
     /// Record the current time as the last time this port was used.
-    pub fn update_last_transmit(&self, port: VirtualPort) -> Result<()> {
+    pub fn update_last_transmit(&self, port: VirtualUdpPort) -> Result<()> {
         let mut inner = self.inner.write()?;
         let now = Instant::now();
 
-        inner.port_usage.push(port.1, now);
+        let port_number = port.port;
 
-        if let Some(peer) = inner.port_to_peer_map.get(&port.1).copied() {
+        inner.port_usage.push(port_number, now);
+
+        if let Some(peer) = inner.port_to_peer_map.get(&port_number).copied() {
             let priority_queue = inner.peer_port_usage.entry(peer.ip()).or_default();
 
-            priority_queue.push(port.1, now);
+            priority_queue.push(port_number, now);
         }
 
         Ok(())
