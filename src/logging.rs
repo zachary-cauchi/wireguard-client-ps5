@@ -57,6 +57,12 @@ impl Ps5LoggingBuilder {
     }
 }
 
+impl Default for Ps5LoggingBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Thin writer for writing messages to the PS5 klog.
 struct KLogWriter {}
 
@@ -67,7 +73,7 @@ impl std::io::Write for KLogWriter {
         const LEN_CUTOFF: usize = 1024;
 
         let slice_len = buf.len().min(LEN_CUTOFF);
-        let line = str::from_utf8(&buf[0..slice_len]).map_err(|e| std::io::Error::other(e))?;
+        let line = str::from_utf8(&buf[0..slice_len]).map_err(std::io::Error::other)?;
 
         ps5::klog::log(line);
 

@@ -190,6 +190,12 @@ impl TcpPortPool {
     }
 }
 
+impl Default for TcpPortPool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 struct TcpPortPoolInner {
     queue: VecDeque<u16>,
     port_range: Range<u16>,

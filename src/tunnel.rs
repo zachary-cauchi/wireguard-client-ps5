@@ -23,8 +23,6 @@ const MAX_BUF_SIZE: usize = 1024 * 64;
 /// Represents a single-peer WireGuard tunnel connection.
 /// Delegates tunnel management to its subsystems.
 pub struct Tunnel {
-    config: Arc<Config>,
-
     /// Actual Wireguard protocol-handling logic.
     tunn: Mutex<Tunn>,
 
@@ -70,7 +68,6 @@ impl Tunnel {
         debug!("Socket connected to peer {socket_addr}.");
 
         Ok(Self {
-            config,
             tunn: Mutex::new(tunn),
             endpoint,
             bus,

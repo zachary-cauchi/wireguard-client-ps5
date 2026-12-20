@@ -165,7 +165,7 @@ impl TcpVirtualInterface {
                 continue;
             }
 
-            let Some(send_queue) = self.packet_queues.get_mut(&virtual_port) else {
+            let Some(send_queue) = self.packet_queues.get_mut(virtual_port) else {
                 warn!("No packet queue for virtual port {virtual_port}.");
                 continue;
             };
@@ -218,13 +218,12 @@ impl TcpVirtualInterface {
                 data.len()
             );
 
-            if !data.is_empty() {
-                if let Err(e) = self
+            if !data.is_empty()
+                && let Err(e) = self
                     .bus
                     .send(Event::LocalInboundTcpPacket(*virtual_port, data))
-                {
-                    error!("Failed to send LocalInboundPacket event. Error: {e}");
-                }
+            {
+                error!("Failed to send LocalInboundPacket event. Error: {e}");
             }
         }
     }

@@ -57,9 +57,10 @@ async fn main() {
         if let ErrorKind::PendingConfig = e.kind() {
             error!("No app configuration found. Add one, then rerun.");
 
-            let _ = Toast::new("No app config found.")
+            Toast::new("No app config found.")
                 .sub("App config needed.")
-                .send();
+                .send()
+                .unwrap();
         } else {
             error!("Error from main loop. Error: {}", e);
         }

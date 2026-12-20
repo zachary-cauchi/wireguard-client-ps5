@@ -52,8 +52,8 @@ impl MaintenanceSubsystem {
         }
     }
 
-    async fn maintenance_entry(&self, mut buf: &mut [u8]) -> Result<()> {
-        let tunn_result = self.tunnel.tunn.lock().await.update_timers(&mut buf);
+    async fn maintenance_entry(&self, buf: &mut [u8]) -> Result<()> {
+        let tunn_result = self.tunnel.tunn.lock().await.update_timers(buf);
 
         self.process_tunnel_result(tunn_result).await?;
 

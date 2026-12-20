@@ -193,6 +193,12 @@ impl UdpPortPool {
     }
 }
 
+impl Default for UdpPortPool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 struct UdpPortPoolInner {
     /// Queue of available ports.
     queue: VecDeque<u16>,

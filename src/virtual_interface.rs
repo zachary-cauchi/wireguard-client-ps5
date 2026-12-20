@@ -58,14 +58,14 @@ fn get_addresses(
     set.insert(peer_ip);
 
     port_forwards
-        .into_iter()
+        .iter()
         .filter(|pf| pf.protocol == filter_protocol)
         .for_each(|pf| {
-            set.insert(pf.dest_addr.ip().into());
+            set.insert(pf.dest_addr.ip());
         });
 
     set.into_iter()
-        .map(|ip| IpAddress::from(ip))
+        .map(IpAddress::from)
         .map(addr_to_cidr)
         .collect()
 }

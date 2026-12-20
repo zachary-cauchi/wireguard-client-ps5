@@ -39,6 +39,12 @@ impl EventBus {
     }
 }
 
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub struct BusReceiver {
     receiver: broadcast::Receiver<Event>,
 }

@@ -144,9 +144,7 @@ impl UdpVirtualInterface {
         self.recv_pending_packets();
 
         // Once processing is done, calculate the next due sleep interval.
-        let advisory_duration = self
-            .interface
-            .poll_delay(processing_start, &mut self.sockets);
+        let advisory_duration = self.interface.poll_delay(processing_start, &self.sockets);
         self.poll_sleep = InterfacePollSleep::from_advisory_duration(advisory_duration);
 
         Ok(())
